@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/region.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
@@ -45,8 +46,7 @@ class WeatherForecastScreen extends ConsumerWidget {
       ),
       body: OrganicBackgroundCircles(
         child: forecast.when(
-          loading: () =>
-              const Center(child: CircularProgressIndicator(color: _accent)),
+          loading: () => const WeatherSkeleton(),
           error: (error, stackTrace) {
             debugPrint('Weather forecast error: $error');
             return _ForecastError(
@@ -381,7 +381,9 @@ class _NearbyPlaces extends StatelessWidget {
     return spaces.when(
       loading: () => const Padding(
         padding: EdgeInsets.all(20),
-        child: Center(child: CircularProgressIndicator(color: _accent)),
+        child: Center(
+          child: AppProgressIndicator.inline(color: AppColors.primaryGreen),
+        ),
       ),
       error: (error, stackTrace) {
         debugPrint('Nearby weather places error: $error');

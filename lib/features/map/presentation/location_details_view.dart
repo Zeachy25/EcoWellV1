@@ -11,6 +11,8 @@ import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
 import '../../community/presentation/place_comments_sheet.dart';
 import '../../community/presentation/user_avatar.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../domain/geo_utils.dart';
 import '../domain/green_space.dart';
 
@@ -209,26 +211,53 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
     ),
   );
 
+  void _openPhoto(String photoUrl) {
+    Navigator.of(context, rootNavigator: true).push(
+      FullScreenImageViewer.route(
+        imageUrls: [photoUrl],
+        initialIndex: 0,
+        heroTagPrefix: 'place_${widget.space.id}',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final space = widget.space;
     final hasRating = space.quietRatingCount > 0 && space.quietScoreAvg != null;
     final address = space.address?.trim();
+    final photoUrl = space.photoUrl?.trim();
+    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
 
     return ListView(
       controller: widget.scrollController,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
-        _LocationHero(
-          space: space,
-          image: space.photoUrl == null
-              ? _heroFallback()
-              : CachedNetworkImage(
-                  imageUrl: space.photoUrl!,
-                  fit: BoxFit.cover,
-                  placeholder: (_, _) => _heroFallback(),
-                  errorWidget: (_, _, _) => _heroFallback(),
-                ),
+        Semantics(
+          button: hasPhoto,
+          label: hasPhoto ? 'View location photo' : null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: hasPhoto ? () => _openPhoto(photoUrl) : null,
+            child: _LocationHero(
+              space: space,
+              showPhotoHint: hasPhoto,
+              image: hasPhoto
+                  ? Hero(
+                      tag: 'place_${space.id}_0',
+                      child: CachedNetworkImage(
+                        imageUrl: photoUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => const Skeleton(
+                          height: 220,
+                          borderRadius: BorderRadius.all(Radius.circular(20)),
+                        ),
+                        errorWidget: (_, _, _) => _heroFallback(),
+                      ),
+                    )
+                  : _heroFallback(),
+            ),
+          ),
         ),
         const SizedBox(height: 16),
         _ScoreCard(
@@ -292,10 +321,15 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
 }
 
 class _LocationHero extends StatelessWidget {
-  const _LocationHero({required this.space, required this.image});
+  const _LocationHero({
+    required this.space,
+    required this.image,
+    required this.showPhotoHint,
+  });
 
   final GreenSpace space;
   final Widget image;
+  final bool showPhotoHint;
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +351,25 @@ class _LocationHero extends StatelessWidget {
                 ),
               ),
             ),
+            if (showPhotoHint)
+              const Positioned(
+                top: 12,
+                right: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0x66000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(7),
+                    child: Icon(
+                      Icons.zoom_in_outlined,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               left: 16,
               right: 16,
@@ -541,10 +594,8 @@ class _CommunitySection extends StatelessWidget {
         const SizedBox(height: 10),
         if (loading)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: CircularProgressIndicator(color: AppColors.primaryGreen),
-            ),
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: CommentsSkeleton(),
           )
         else if (failed)
           _DetailCard(

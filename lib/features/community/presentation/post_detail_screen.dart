@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'comments_sheet.dart';
@@ -194,7 +195,12 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   }
 
   Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) {
+      return const SingleChildScrollView(
+        padding: EdgeInsets.all(16),
+        child: PostCardSkeleton(),
+      );
+    }
     if (_failed || _post == null) {
       return Center(
         child: Column(

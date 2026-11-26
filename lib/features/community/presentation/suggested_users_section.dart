@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import 'home_widgets.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
@@ -124,9 +125,16 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
 
     Widget body;
     if (_loading) {
-      body = const SizedBox(
+      body = SizedBox(
         height: 80,
-        child: Center(child: CircularProgressIndicator()),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 3,
+          separatorBuilder: (_, _) =>
+              SizedBox(width: Responsive.size(context, 12)),
+          itemBuilder: (_, _) => const _SuggestedCardSkeleton(),
+        ),
       );
     } else if (_failed) {
       body = Row(
@@ -149,7 +157,8 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: users.length,
-          separatorBuilder: (_, _) => SizedBox(width: Responsive.size(context, 12)),
+          separatorBuilder: (_, _) =>
+              SizedBox(width: Responsive.size(context, 12)),
           itemBuilder: (context, i) => IntrinsicHeight(
             child: _SuggestedCard(
               user: users[i],
@@ -241,7 +250,10 @@ class _SuggestedCard extends StatelessWidget {
                         foregroundColor: AppColors.streakOrange,
                         side: const BorderSide(color: AppColors.streakOrange),
                       ),
-                      child: const Text('Following', style: TextStyle(fontSize: 12)),
+                      child: const Text(
+                        'Following',
+                        style: TextStyle(fontSize: 12),
+                      ),
                     )
                   : FilledButton(
                       onPressed: onFollow,
@@ -250,7 +262,10 @@ class _SuggestedCard extends StatelessWidget {
                         minimumSize: Size.zero,
                         backgroundColor: AppColors.streakOrange,
                       ),
-                      child: const Text('Follow', style: TextStyle(fontSize: 12)),
+                      child: const Text(
+                        'Follow',
+                        style: TextStyle(fontSize: 12),
+                      ),
                     ),
             ),
             const Spacer(),
@@ -269,6 +284,59 @@ class _SuggestedCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SuggestedCardSkeleton extends StatelessWidget {
+  const _SuggestedCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: Responsive.size(context, 148),
+      height: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(Responsive.radius(context, 16)),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Row(
+        children: [
+          const SkeletonCircle(size: 36),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SkeletonLine(width: 80, height: 10),
+                const SizedBox(height: 5),
+                const SkeletonLine(width: 60, height: 8),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Skeleton(
+                        height: 18,
+                        borderRadius: BorderRadius.all(Radius.circular(9)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Skeleton(
+                        height: 18,
+                        borderRadius: BorderRadius.all(Radius.circular(9)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../../../core/offline/json_cache.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../home/data/profile_providers.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../map/domain/green_space.dart';
 import '../data/offline_visit_store.dart';
 import '../data/visit_providers.dart';
@@ -203,7 +204,16 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   Widget _buildStep() {
     switch (_step) {
       case _Step.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppProgressIndicator.section(),
+              SizedBox(height: 12),
+              Text('Preparing your visit…'),
+            ],
+          ),
+        );
 
       case _Step.error:
         return Center(
@@ -228,7 +238,8 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       case _Step.pre:
         return PssQuestionnaire(
           title: 'Welcome to ${widget.space.name}',
-          intro: 'You have arrived. Answer 4 quick questions about how you '
+          intro:
+              'You have arrived. Answer 4 quick questions about how you '
               'feel right now. There are no right or wrong answers.',
           submitLabel: 'Start visit',
           busy: _busy,
@@ -241,7 +252,8 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       case _Step.post:
         return PssQuestionnaire(
           title: 'How do you feel now?',
-          intro: 'Answer the same 4 questions again, based on how you feel '
+          intro:
+              'Answer the same 4 questions again, based on how you feel '
               'right now.',
           submitLabel: 'Continue',
           onSubmit: _submitPost,
@@ -272,8 +284,11 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
         children: [
           Icon(Icons.park, size: 64, color: scheme.primary),
           const SizedBox(height: 12),
-          Text('You are at ${widget.space.name}',
-              textAlign: TextAlign.center, style: textTheme.titleLarge),
+          Text(
+            'You are at ${widget.space.name}',
+            textAlign: TextAlign.center,
+            style: textTheme.titleLarge,
+          ),
           const SizedBox(height: 16),
           Text(
             _formatElapsed(_elapsed),
@@ -290,12 +305,17 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('While you are here',
-                      style: textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(
+                    'While you are here',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   const Text('\u2022 Take a few slow, deep breaths.'),
-                  const Text('\u2022 Notice 5 things you can see and 4 you can hear.'),
+                  const Text(
+                    '\u2022 Notice 5 things you can see and 4 you can hear.',
+                  ),
                   const Text('\u2022 Put your phone away for a few minutes.'),
                 ],
               ),

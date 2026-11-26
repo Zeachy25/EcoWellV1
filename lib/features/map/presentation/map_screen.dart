@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../features/map/data/map_providers.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../domain/green_space.dart';
 import 'location_details_view.dart';
@@ -19,7 +23,8 @@ class MapScreen extends ConsumerStatefulWidget {
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends ConsumerState<MapScreen> {
+class _MapScreenState extends ConsumerState<MapScreen>
+    with WidgetsBindingObserver {
   static final BitmapDescriptor _fallbackPin =
       BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen);
 
@@ -30,11 +35,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final Set<String> _categoryMarkerLoading = {};
   final Set<String> _photoMarkerLoading = {};
   final Set<String> _photoMarkerFailed = {};
+  bool _enabling = false;
+  Completer<void>? _returnedFromSettings;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final completer = _returnedFromSettings;
+    if (completer != null && !completer.isCompleted) {
+      Timer(const Duration(seconds: 1), completer.complete);
+    }
+    Timer(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      ref.invalidate(locationAccessProvider);
+      ref.invalidate(userPositionProvider);
+    });
   }
 
   double? _distanceTo(GreenSpace s, Position? pos) {
@@ -136,6 +164,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   void _refresh() {
     ref.invalidate(greenSpacesProvider);
+    ref.invalidate(locationAccessProvider);
     ref.invalidate(userPositionProvider);
     if (!mounted) return;
     setState(() {
@@ -145,11 +174,73 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
   }
 
+  Future<void> _enableLocation(LocationAccess status) async {
+    if (_enabling) return;
+    setState(() => _enabling = true);
+    final waitsForSettings =
+        status == LocationAccess.serviceOff ||
+        status == LocationAccess.deniedForever;
+    final completer = waitsForSettings
+        ? (_returnedFromSettings = Completer<void>())
+        : null;
+    try {
+      await LocationService.requestOrOpenSettings();
+      if (completer != null) {
+        await completer.future.timeout(
+          const Duration(minutes: 2),
+          onTimeout: () {},
+        );
+      }
+      if (!mounted) return;
+      ref.invalidate(locationAccessProvider);
+      ref.invalidate(userPositionProvider);
+      final access = await ref.read(locationAccessProvider.future);
+      final position = await ref.read(userPositionProvider.future);
+      if (!mounted) return;
+      if (access != LocationAccess.ready || position == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_locationMessage(access, hasPosition: false))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _enabling = false);
+    }
+  }
+
+  String _locationMessage(LocationAccess access, {required bool hasPosition}) {
+    switch (access) {
+      case LocationAccess.serviceOff:
+        return 'Location services are off. Turn them on to see distances.';
+      case LocationAccess.denied:
+        return 'Allow EcoWell to use your location to see distances.';
+      case LocationAccess.deniedForever:
+        return 'Location access is turned off for EcoWell in settings.';
+      case LocationAccess.ready:
+        return hasPosition
+            ? ''
+            : 'Could not get a GPS fix. Try again outdoors.';
+    }
+  }
+
+  String _locationActionLabel(LocationAccess access) {
+    switch (access) {
+      case LocationAccess.serviceOff:
+      case LocationAccess.deniedForever:
+        return 'Open settings';
+      case LocationAccess.denied:
+        return 'Allow';
+      case LocationAccess.ready:
+        return 'Retry';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final spacesAsync = ref.watch(greenSpacesProvider);
     final posAsync = ref.watch(userPositionProvider);
+    final accessAsync = ref.watch(locationAccessProvider);
     final pos = posAsync.hasValue ? posAsync.value : null;
+    final access = accessAsync.value ?? LocationAccess.denied;
 
     return Scaffold(
       appBar: AppBar(
@@ -163,7 +254,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ],
       ),
       body: spacesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const MapLoadingView(),
         error: (e, _) {
           debugPrint('Green spaces error: $e');
           return _MessageView(
@@ -182,13 +273,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               message: 'No green spaces have been added yet.',
             );
           }
-          return _buildContent(spaces, pos);
+          return _buildContent(spaces, pos, access);
         },
       ),
     );
   }
 
-  Widget _buildContent(List<GreenSpace> spaces, Position? pos) {
+  Widget _buildContent(
+    List<GreenSpace> spaces,
+    Position? pos,
+    LocationAccess access,
+  ) {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _prepareMarkerIcons(spaces),
     );
@@ -259,12 +354,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               children: [
                 const Icon(Icons.location_off, size: 18),
                 const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Turn on location to see distances.'),
+                Expanded(
+                  child: Text(
+                    _locationMessage(access, hasPosition: false),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
                 TextButton(
-                  onPressed: () => ref.invalidate(userPositionProvider),
-                  child: const Text('Enable'),
+                  onPressed: _enabling ? null : () => _enableLocation(access),
+                  child: _enabling
+                      ? const AppProgressIndicator.inline()
+                      : Text(_locationActionLabel(access)),
                 ),
               ],
             ),

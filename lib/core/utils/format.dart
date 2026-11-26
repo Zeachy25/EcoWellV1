@@ -30,6 +30,20 @@ const _monthsFull = [
 /// "October 2026" — profile "Joined" date.
 String formatMonthYear(DateTime d) => '${_monthsFull[d.month - 1]} ${d.year}';
 
+const _weekdaysFull = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+/// "Wednesday, November 25, 2026"
+String formatFullDate(DateTime d) =>
+    '${_weekdaysFull[d.weekday - 1]}, ${_monthsFull[d.month - 1]} ${d.day}, ${d.year}';
+
 /// "3:05 PM"
 String formatTime(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;

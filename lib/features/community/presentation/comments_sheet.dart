@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'user_avatar.dart';
@@ -132,11 +133,12 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
         height: height,
         child: Column(
           children: [
-            Text('Comments',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Text(
+              'Comments',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
             const Divider(),
             Expanded(child: _buildList()),
             const Divider(height: 1),
@@ -165,7 +167,8 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2))
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Icon(Icons.send, color: AppColors.streakOrange),
                   ),
                 ],
@@ -178,7 +181,12 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   }
 
   Widget _buildList() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) {
+      return const SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: CommentsSkeleton(),
+      );
+    }
     if (_failed) {
       return Center(
         child: Column(
@@ -207,7 +215,10 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
               GestureDetector(
                 onTap: () => _openProfile(c.userId),
                 child: UserAvatar(
-                    name: c.authorName, url: c.authorAvatar, radius: 16),
+                  name: c.authorName,
+                  url: c.authorAvatar,
+                  radius: 16,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -223,8 +234,9 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                               c.authorName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
@@ -232,7 +244,9 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                         Text(
                           timeAgo(c.createdAt),
                           style: const TextStyle(
-                              fontSize: 11, color: AppColors.textSecondary),
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -246,8 +260,11 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                   tooltip: 'Delete',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _delete(c),
-                  icon: const Icon(Icons.delete_outline,
-                      size: 20, color: AppColors.textSecondary),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
             ],
           ),

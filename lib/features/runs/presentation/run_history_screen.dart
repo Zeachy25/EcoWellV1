@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/run_repository.dart';
 import '../domain/run_models.dart';
 import 'run_list_tile.dart';
@@ -58,10 +59,9 @@ class RunHistoryScreen extends ConsumerWidget {
               Text(
                 '${record.type.label} \u00b7 ${formatShortDate(record.startedAt)} '
                 '\u00b7 ${formatTime(record.startedAt)}',
-                style: Theme.of(sheetContext)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
               RunSummaryView(record: record, interactiveMap: true),
@@ -88,7 +88,17 @@ class RunHistoryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Quick Run history')),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Padding(
+          padding: EdgeInsets.all(16),
+          child: Column(
+            children: [
+              ListTileSkeleton(),
+              ListTileSkeleton(),
+              ListTileSkeleton(),
+              ListTileSkeleton(),
+            ],
+          ),
+        ),
         error: (e, _) {
           debugPrint('Run history error: $e');
           return const Center(

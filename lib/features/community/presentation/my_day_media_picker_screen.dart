@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../../../shared/widgets/async_ui/async_ui.dart';
+
 class MyDaySelectedPhoto {
   const MyDaySelectedPhoto({required this.file, this.previewBytes});
 
@@ -404,8 +406,9 @@ class _MyDayMediaPickerScreenState extends State<MyDayMediaPickerScreen> {
       );
     }
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: Color(0xFF2CB8EB)),
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: GallerySkeleton(count: 9),
       );
     }
     if (_loadError != null) {
@@ -441,12 +444,7 @@ class _MyDayMediaPickerScreenState extends State<MyDayMediaPickerScreen> {
       itemCount: groups.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == groups.length) {
-          return const Padding(
-            padding: EdgeInsets.all(20),
-            child: Center(
-              child: CircularProgressIndicator(color: Color(0xFF2CB8EB)),
-            ),
-          );
+          return const AppLoadingFooter();
         }
         final group = groups[index];
         return Column(
@@ -548,6 +546,12 @@ class _AssetThumbnail extends StatefulWidget {
 }
 
 class _AssetThumbnailState extends State<_AssetThumbnail> {
+  static const _thumbnailSkeletonStyle = SkeletonStyle(
+    base: Color(0xFF141E30),
+    highlight: Color(0x332CB8EB),
+    border: Colors.transparent,
+  );
+
   late Future<Uint8List?> _bytes = _load();
 
   Future<Uint8List?> _load() => widget.asset.thumbnailDataWithSize(widget.size);
@@ -568,11 +572,10 @@ class _AssetThumbnailState extends State<_AssetThumbnail> {
           return Container(
             color: Colors.white10,
             child: snapshot.connectionState == ConnectionState.waiting
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white54,
-                    ),
+                ? const Skeleton(
+                    width: double.infinity,
+                    height: double.infinity,
+                    style: _thumbnailSkeletonStyle,
                   )
                 : const Icon(
                     Icons.broken_image_outlined,

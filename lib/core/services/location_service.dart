@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+enum LocationAccess { ready, serviceOff, denied, deniedForever }
+
 class LocationService {
   /// Makes sure location is on and allowed (asks the user if needed).
   static Future<bool> ensurePermission() async {
@@ -20,12 +22,70 @@ class LocationService {
     }
   }
 
+  static Future<LocationAccess> accessStatus() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        return LocationAccess.serviceOff;
+      }
+      final permission = await Geolocator.checkPermission();
+      switch (permission) {
+        case LocationPermission.always:
+        case LocationPermission.whileInUse:
+          return LocationAccess.ready;
+        case LocationPermission.denied:
+          return LocationAccess.denied;
+        case LocationPermission.deniedForever:
+          return LocationAccess.deniedForever;
+        case LocationPermission.unableToDetermine:
+          return LocationAccess.denied;
+      }
+    } catch (e) {
+      debugPrint('Location status error: $e');
+      return LocationAccess.denied;
+    }
+  }
+
+  static Future<bool> requestOrOpenSettings() async {
+    try {
+      final status = await accessStatus();
+      switch (status) {
+        case LocationAccess.ready:
+          return true;
+        case LocationAccess.serviceOff:
+          return await Geolocator.openLocationSettings();
+        case LocationAccess.denied:
+          final permission = await Geolocator.requestPermission();
+          return permission == LocationPermission.always ||
+              permission == LocationPermission.whileInUse;
+        case LocationAccess.deniedForever:
+          return await Geolocator.openAppSettings();
+      }
+    } catch (e) {
+      debugPrint('Location enable error: $e');
+      return false;
+    }
+  }
+
+  static Future<Position?> freshPositionIfPermitted() async {
+    try {
+      if (await accessStatus() != LocationAccess.ready) return null;
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Fresh location error: $e');
+      return null;
+    }
+  }
+
   /// True when tracking with the screen off is allowed. Android calls
   /// this "Allow all the time" (LocationPermission.always).
   static Future<bool> hasBackgroundPermission() async {
     try {
-      return await Geolocator.checkPermission() ==
-          LocationPermission.always;
+      return await Geolocator.checkPermission() == LocationPermission.always;
     } catch (e) {
       debugPrint('Background permission check error: $e');
       return false;

@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/announcement_repository.dart';
 import 'release_update_dialog.dart';
 
@@ -735,10 +736,14 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                     ),
                   ),
                 ),
-              if (widget.loading) const LinearProgressIndicator(),
+              if (widget.loading) const AppLinearProgress(),
               Expanded(
                 child: widget.loading && widget.items.isEmpty
-                    ? const Center(child: CircularProgressIndicator())
+                    ? ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                        itemCount: 3,
+                        itemBuilder: (_, _) => const NotificationSkeleton(),
+                      )
                     : filteredItems.isEmpty
                     ? Center(
                         child: Padding(

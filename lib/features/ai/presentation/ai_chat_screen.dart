@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../activities/data/activity_repository.dart';
 import '../../activities/domain/activity_models.dart';
 import '../../map/data/map_providers.dart';
@@ -174,8 +175,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   ref.read(aiChatControllerProvider.notifier).clearError(),
             ),
           Expanded(
-            child: chat.loading
-                ? const Center(child: CircularProgressIndicator())
+            child: chat.loading && chat.messages.isEmpty
+                ? const ChatSkeleton()
                 : chat.messages.isEmpty
                 ? _EmptyChat(prompts: _quickPrompts, onPrompt: _send)
                 : ListView.builder(

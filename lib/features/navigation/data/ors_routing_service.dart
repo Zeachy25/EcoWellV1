@@ -16,14 +16,105 @@ class RoutingException implements Exception {
   String toString() => message;
 }
 
+enum TravelMode { walking, cycling, driving }
+
+extension TravelModeX on TravelMode {
+  String get orsProfile => switch (this) {
+        TravelMode.walking => 'foot-walking',
+        TravelMode.cycling => 'cycling-regular',
+        TravelMode.driving => 'driving-car',
+      };
+}
+
 /// Walking directions from openrouteservice (OpenStreetMap data).
 class OrsRoutingService {
-  static const _url =
-      'https://api.openrouteservice.org/v2/directions/foot-walking/geojson';
+  static const _directionsUrl =
+      'https://api.openrouteservice.org/v2/directions';
+  static const turnPenaltyMeters = 40.0;
+  static const _preferenceRecommended = 'recommended';
+  static const _preferenceShortest = 'shortest';
+
+  static double scoreRoute(RouteInfo route) =>
+      route.distanceMeters + turnPenaltyMeters * route.steps.length;
+
+  static RouteInfo pickBestRoute(RouteInfo recommended, RouteInfo shortest) =>
+      scoreRoute(recommended) <= scoreRoute(shortest)
+          ? recommended
+          : shortest;
 
   Future<RouteInfo> walkingRoute({
     required LatLng from,
     required LatLng to,
+  }) =>
+      route(from: from, to: to, mode: TravelMode.walking);
+
+  Future<RouteInfo> bestWalkingRoute({
+    required LatLng from,
+    required LatLng to,
+  }) async {
+    final errors = <RoutingException>[];
+
+    Future<RouteInfo?> fetch(String preference) async {
+      try {
+        return await route(
+          from: from,
+          to: to,
+          mode: TravelMode.walking,
+          preference: preference,
+        );
+      } on RoutingException catch (e) {
+        errors.add(e);
+        return null;
+      } catch (e) {
+        debugPrint('ORS $preference request failed: $e');
+        errors.add(RoutingException('Could not get directions right now.'));
+        return null;
+      }
+    }
+
+    final candidates = await Future.wait<RouteInfo?>([
+      fetch(_preferenceRecommended),
+      fetch(_preferenceShortest),
+    ]);
+    final recommended = candidates[0];
+    final shortest = candidates[1];
+
+    if (recommended == null && shortest == null) {
+      if (errors.isNotEmpty) throw errors.first;
+      throw RoutingException('Could not get directions right now.');
+    }
+
+    final chosen = recommended == null
+        ? shortest!
+        : shortest == null
+            ? recommended
+            : pickBestRoute(recommended, shortest);
+    final chosenName = identical(chosen, recommended)
+        ? _preferenceRecommended
+        : _preferenceShortest;
+
+    debugPrint(
+      'ORS walking candidates: '
+      'recommended=${_candidateSummary(recommended)}, '
+      'shortest=${_candidateSummary(shortest)}, '
+      'chosen=$chosenName',
+    );
+
+    return chosen;
+  }
+
+  static String _candidateSummary(RouteInfo? route) {
+    if (route == null) return 'unavailable';
+    return 'distance=${route.distanceMeters.toStringAsFixed(1)}m, '
+        'steps=${route.steps.length}, '
+        'score=${scoreRoute(route).toStringAsFixed(1)}';
+  }
+
+  Future<RouteInfo> route({
+    required LatLng from,
+    required LatLng to,
+    TravelMode mode = TravelMode.walking,
+    String preference = 'recommended',
   }) async {
     if (OrsConfig.apiKey.startsWith('YOUR_')) {
       throw RoutingException(
@@ -36,7 +127,7 @@ class OrsRoutingService {
     try {
       res = await http
           .post(
-            Uri.parse(_url),
+            Uri.parse('$_directionsUrl/${mode.orsProfile}/geojson'),
             headers: {
               'Authorization': OrsConfig.apiKey,
               'Content-Type': 'application/json; charset=utf-8',
@@ -47,9 +138,12 @@ class OrsRoutingService {
                 [from.longitude, from.latitude],
                 [to.longitude, to.latitude],
               ],
+              'preference': preference,
               'instructions': true,
+              'instructions_format': 'text',
               'language': 'en',
-              'radiuses': [500, 1000],
+              'units': 'm',
+              'radiuses': [1000, 1000],
             }),
           )
           .timeout(const Duration(seconds: 20));
@@ -99,10 +193,15 @@ class OrsRoutingService {
 
   RouteInfo _parse(String body) {
     final data = jsonDecode(body) as Map<String, dynamic>;
-    final feature = (data['features'] as List).first as Map<String, dynamic>;
+    final features = data['features'] as List<dynamic>?;
+    if (features == null || features.isEmpty) {
+      throw const FormatException('No route feature returned');
+    }
 
-    final coords = (feature['geometry'] as Map<String, dynamic>)['coordinates']
-        as List<dynamic>;
+    final feature = features.first as Map<String, dynamic>;
+    final geometry = feature['geometry'] as Map<String, dynamic>;
+    final coords = geometry['coordinates'] as List<dynamic>;
+
     final points = [
       for (final c in coords)
         LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
@@ -113,17 +212,20 @@ class OrsRoutingService {
 
     final steps = <RouteStep>[];
     for (final seg in (props['segments'] as List<dynamic>? ?? const [])) {
+      if (seg is! Map) continue;
       for (final s in (seg['steps'] as List<dynamic>? ?? const [])) {
-        final wp =
-            (s['way_points'] as List<dynamic>).map((e) => (e as num).toInt()).toList();
+        if (s is! Map) continue;
+        final wp = s['way_points'];
+        if (wp is! List || wp.length < 2) continue;
+
         steps.add(RouteStep(
           instruction: (s['instruction'] as String?) ?? '',
-          distance: (s['distance'] as num).toDouble(),
-          duration: (s['duration'] as num).toDouble(),
+          distance: (s['distance'] as num?)?.toDouble() ?? 0,
+          duration: (s['duration'] as num?)?.toDouble() ?? 0,
           type: (s['type'] as num?)?.toInt() ?? 6,
           name: s['name'] as String?,
-          startIndex: wp[0],
-          endIndex: wp[1],
+          startIndex: (wp[0] as num).toInt(),
+          endIndex: (wp[1] as num).toInt(),
         ));
       }
     }

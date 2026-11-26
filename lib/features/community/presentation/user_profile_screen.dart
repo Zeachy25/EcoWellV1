@@ -8,6 +8,7 @@ import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../auth/data/auth_repository.dart';
 import '../data/community_repository.dart';
 import '../data/user_profile_repository.dart';
@@ -307,7 +308,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
       return Scaffold(
         backgroundColor: AppColors.background,
         appBar: _appBar(title, isMe: false, profile: null),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const ProfileSkeleton(),
       );
     }
     if (profile == null && async.hasError) {
@@ -754,8 +755,8 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
     if (_postsLoading) {
       return const [
         Padding(
-          padding: EdgeInsets.all(32),
-          child: Center(child: CircularProgressIndicator()),
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: FeedSkeleton(count: 2),
         ),
       ];
     }

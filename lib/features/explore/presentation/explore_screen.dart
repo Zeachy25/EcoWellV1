@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
 import '../../community/presentation/comments_sheet.dart';
@@ -438,8 +439,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     if (_loading) {
       return const [
         Padding(
-          padding: EdgeInsets.all(32),
-          child: Center(child: CircularProgressIndicator()),
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: FeedSkeleton(count: 3),
         ),
       ];
     }
@@ -502,11 +503,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           onPlaceTap: (space) =>
               context.push<void>('/location/${space.id}', extra: space),
         ),
-      if (_loadingMore)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator()),
-        ),
+      if (_loadingMore) const AppLoadingFooter(),
     ];
   }
 }

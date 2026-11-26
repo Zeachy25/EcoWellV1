@@ -89,15 +89,31 @@ class _MainShellState extends ConsumerState<MainShell>
   // Choices shown when the "+" button is tapped. Quick Run is the hero
   // card on top of the sheet; these fill the grid below it.
   static const _actions = <_CreateAction>[
-    _CreateAction('breathing', Icons.air, 'Breathing Exercise',
-        'Slow your breathing with an animated guide'),
-    _CreateAction('grounding', Icons.spa, 'Grounding Exercise',
-        'Come back to the present, step by step'),
-    _CreateAction('share', Icons.photo_camera, 'Share a Moment',
-        'Post a photo to the community'),
-    _CreateAction('coach', Icons.chat_bubble_outline, 'Talk to AI Coach',
-        'Get support and ideas',
-        imageAsset: AiAssets.icon),
+    _CreateAction(
+      'breathing',
+      Icons.air,
+      'Breathing Exercise',
+      'Slow your breathing with an animated guide',
+    ),
+    _CreateAction(
+      'grounding',
+      Icons.spa,
+      'Grounding Exercise',
+      'Come back to the present, step by step',
+    ),
+    _CreateAction(
+      'share',
+      Icons.photo_camera,
+      'Share a Moment',
+      'Post a photo to the community',
+    ),
+    _CreateAction(
+      'coach',
+      Icons.chat_bubble_outline,
+      'Talk to AI Coach',
+      'Get support and ideas',
+      imageAsset: AiAssets.icon,
+    ),
   ];
 
   @override
@@ -172,12 +188,14 @@ class _MainShellState extends ConsumerState<MainShell>
       final started = await service.start();
       if (started) ref.invalidate(weatherPositionProvider); // refresh weather
       if (!started && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-            'Location is off or not allowed. Turn it on so EcoWell can '
-            'start your check-in when you arrive.',
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Location is off or not allowed. Turn it on so EcoWell can '
+              'start your check-in when you arrive.',
+            ),
           ),
-        ));
+        );
       }
     } catch (e) {
       debugPrint('Geofence init error: $e');
@@ -240,6 +258,8 @@ class _MainShellState extends ConsumerState<MainShell>
     if (!_appResumed) return;
 
     _syncQueuedData();
+    ref.invalidate(locationAccessProvider);
+    ref.invalidate(userPositionProvider);
 
     final arrival = _pendingArrival;
     final exit = _pendingExit;
@@ -335,9 +355,9 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   void _comingSoon(String name) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$name is coming soon.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$name is coming soon.')));
   }
 
   /// Handles a tap on one of the "+" choices.
@@ -370,10 +390,9 @@ class _MainShellState extends ConsumerState<MainShell>
             children: [
               Text(
                 'Start an activity',
-                style: Theme.of(sheetContext)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
               _QuickRunCard(
@@ -528,8 +547,11 @@ class _QuickRunCard extends StatelessWidget {
                     color: Colors.white.withValues(alpha: 0.2),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.directions_run,
-                      color: Colors.white, size: 28),
+                  child: const Icon(
+                    Icons.directions_run,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
                 const SizedBox(width: 14),
                 const Expanded(
@@ -608,8 +630,9 @@ class _ActionCard extends StatelessWidget {
                   children: [
                     Text(
                       action.title,
-                      style: textTheme.labelLarge
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                      style: textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -12,6 +14,7 @@ import '../../../core/utils/format.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
+import '../data/destination_geocoder.dart';
 import '../data/ors_routing_service.dart';
 import '../domain/route_models.dart';
 import '../domain/route_progress.dart';
@@ -32,15 +35,43 @@ class NavigationScreen extends ConsumerStatefulWidget {
   ConsumerState<NavigationScreen> createState() => _NavigationScreenState();
 }
 
-class _NavigationScreenState extends ConsumerState<NavigationScreen> {
+class _NavigationScreenState extends ConsumerState<NavigationScreen>
+    with SingleTickerProviderStateMixin {
   final _service = OrsRoutingService();
+  final _geocoder = DestinationGeocoder();
+
+  static const _maxAccuracyMeters = 30.0;
+  static const _snapMeters = 30.0;
+  static const _offRouteMeters = 40.0;
+  static const _destinationReviewGapMeters = 50.0;
+  static const _arrivalRadiusMeters = 20.0;
+  static const _rerouteCooldown = Duration(seconds: 10);
+  static const _smoothingFactor = 0.35;
+  static const _dotAnimationDuration = Duration(milliseconds: 800);
+  static const _userDotLogicalSize = 20.0;
+  static const _userDotBorderWidth = 2.0;
 
   GoogleMapController? _map;
+  BitmapDescriptor? _userDotIcon;
+  Future<void>? _userDotIconFuture;
   StreamSubscription<Position>? _sub;
+
+  late final AnimationController _dotController;
+  late Animation<LatLng> _dotAnimation;
+  LatLng? _lastDrawnDot;
+  bool _dotInitialized = false;
+  int _cameraUpdates = 0;
 
   RouteInfo? _route;
   RouteProgress? _progress;
   Position? _pos;
+  LatLng? _displayGps;
+  LatLng? _destination;
+  String? _destinationLabel;
+
+  bool _destinationConfirmed = false;
+  bool _destinationNeedsReview = false;
+  int _offRouteFixes = 0;
 
   String? _error;
   bool _loading = true;
@@ -52,17 +83,73 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
   DateTime? _lastReroute;
   bool _visitStartedFromArrival = false;
 
-  LatLng get _dest => LatLng(widget.space.lat, widget.space.lng);
+  LatLng get _dest => _destination ?? LatLng(widget.space.lat, widget.space.lng);
+
+  LatLng get _animatedDot => _dotAnimation.value;
 
   @override
   void initState() {
     super.initState();
+
+    _dotController = AnimationController(
+      vsync: this,
+      duration: _dotAnimationDuration,
+    );
+    _dotAnimation = AlwaysStoppedAnimation<LatLng>(
+      LatLng(widget.space.lat, widget.space.lng),
+    );
+    _dotController.addListener(_onDotAnimationTick);
+
     if (widget.manualCheckIn) {
       ref
           .read(geofenceServiceProvider)
           .setManualNavigationTarget(widget.space.id);
     }
     _begin();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_userDotIconFuture != null) return;
+
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    _userDotIconFuture = _createUserDotIcon(dpr).then((icon) {
+      if (!mounted) return;
+      setState(() => _userDotIcon = icon);
+    });
+  }
+
+  Future<BitmapDescriptor> _createUserDotIcon(double dpr) async {
+    final pixelSize = _userDotLogicalSize * dpr;
+    final radius =
+        (_userDotLogicalSize / 2 - _userDotBorderWidth / 2) * dpr;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final center = ui.Offset(pixelSize / 2, pixelSize / 2);
+
+    final fill = ui.Paint()
+      ..style = ui.PaintingStyle.fill
+      ..color = const ui.Color(0xFF1A73E8);
+    final border = ui.Paint()
+      ..style = ui.PaintingStyle.stroke
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..strokeWidth = _userDotBorderWidth * dpr;
+
+    canvas.drawCircle(center, radius, fill);
+    canvas.drawCircle(center, radius, border);
+
+    final image = await recorder.endRecording().toImage(
+          pixelSize.round(),
+          pixelSize.round(),
+        );
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+
+    return BitmapDescriptor.bytes(
+      byteData!.buffer.asUint8List(),
+      imagePixelRatio: dpr,
+    );
   }
 
   @override
@@ -75,6 +162,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
             visitStarted: _visitStartedFromArrival,
           );
     }
+    _dotController.removeListener(_onDotAnimationTick);
+    _dotController.dispose();
     _sub?.cancel();
     _map?.dispose();
     super.dispose();
@@ -85,6 +174,127 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
     context.push<void>('/visit', extra: widget.space);
   }
 
+  bool _isUsablePosition(Position p) {
+    return p.latitude.isFinite &&
+        p.longitude.isFinite &&
+        p.accuracy.isFinite &&
+        p.accuracy <= _maxAccuracyMeters;
+  }
+
+  LatLng _rawLatLng(Position p) => LatLng(p.latitude, p.longitude);
+
+  Future<Position?> _readUsablePosition() async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final pos = await LocationService.currentPosition();
+      if (!mounted) return null;
+      if (pos != null && _isUsablePosition(pos)) return pos;
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+    }
+    return null;
+  }
+
+  LatLng _smoothPosition(LatLng? previous, LatLng next) {
+    final last = previous;
+    if (last == null) return next;
+
+    final jump = Geolocator.distanceBetween(
+      last.latitude,
+      last.longitude,
+      next.latitude,
+      next.longitude,
+    );
+    if (jump > 100) return next;
+
+    return LatLng(
+      last.latitude + (next.latitude - last.latitude) * _smoothingFactor,
+      last.longitude + (next.longitude - last.longitude) * _smoothingFactor,
+    );
+  }
+
+  Future<GeocodedDestination?> _resolveDestination() async {
+    try {
+      return await _geocoder.resolve(
+        name: widget.space.name,
+        address: widget.space.address,
+        near: LatLng(widget.space.lat, widget.space.lng),
+      );
+    } catch (e) {
+      debugPrint('Destination lookup failed: $e');
+      return null;
+    }
+  }
+
+  bool _nearDestination(Position p, LatLng dest) {
+    return Geolocator.distanceBetween(
+          p.latitude,
+          p.longitude,
+          dest.latitude,
+          dest.longitude,
+        ) <=
+        _arrivalRadiusMeters;
+  }
+
+  double _endGap(RouteInfo route) {
+    if (route.points.isEmpty) return double.infinity;
+    final end = route.points.last;
+    return Geolocator.distanceBetween(
+      end.latitude,
+      end.longitude,
+      _dest.latitude,
+      _dest.longitude,
+    );
+  }
+
+  void _setDotInitial(LatLng point) {
+    if (!mounted) return;
+    _dotController.stop();
+    _dotInitialized = true;
+    _lastDrawnDot = point;
+    _dotAnimation = AlwaysStoppedAnimation<LatLng>(point);
+  }
+
+  void _animateDotTo(LatLng target) {
+    if (!mounted) return;
+
+    final start = _lastDrawnDot;
+    if (!_dotInitialized || start == null) {
+      _setDotInitial(target);
+      return;
+    }
+
+    final gap = Geolocator.distanceBetween(
+      start.latitude,
+      start.longitude,
+      target.latitude,
+      target.longitude,
+    );
+    if (gap < 0.5) {
+      _dotController.stop();
+      _dotAnimation = AlwaysStoppedAnimation<LatLng>(target);
+      _lastDrawnDot = target;
+      return;
+    }
+
+    _dotController.stop();
+    _dotController.reset();
+    _dotAnimation = LatLngTween(begin: start, end: target)
+        .chain(CurveTween(curve: Curves.easeOut))
+        .animate(_dotController);
+    _dotController.forward();
+  }
+
+  void _onDotAnimationTick() {
+    if (!mounted) return;
+
+    final value = _dotAnimation.value;
+    _lastDrawnDot = value;
+
+    if (_following) _followAnimatedDot(value);
+    setState(() {});
+  }
+
   // ---- loading the first route ----------------------------------------
 
   Future<void> _begin() async {
@@ -93,18 +303,23 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
       _error = null;
     });
 
-    final pos = await LocationService.currentPosition();
+    final pos = await _readUsablePosition();
     if (!mounted) return;
     if (pos == null) {
       setState(() {
         _loading = false;
-        _error = 'Turn on location and allow it for EcoWell to get directions.';
+        _error =
+            'Could not get an accurate GPS fix. Try again outdoors or near a window.';
       });
       return;
     }
-    _pos = pos;
 
-    // Already at the place: no route needed.
+    final raw = _rawLatLng(pos);
+    setState(() {
+      _pos = pos;
+      _displayGps = raw;
+    });
+
     if (isInsideGeofence(pos, widget.space)) {
       setState(() {
         _loading = false;
@@ -113,34 +328,90 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
       return;
     }
 
-    try {
-      final route = await _service.walkingRoute(
-        from: LatLng(pos.latitude, pos.longitude),
-        to: _dest,
-      );
-      if (!mounted) return;
+    final resolved = await _resolveDestination();
+    if (!mounted) return;
+
+    final dest = resolved?.point ?? LatLng(widget.space.lat, widget.space.lng);
+    setState(() {
+      _destination = dest;
+      _destinationLabel = resolved?.label;
+    });
+
+    if (_nearDestination(pos, dest)) {
       setState(() {
-        _route = route;
-        _progress = computeProgress(route, pos.latitude, pos.longitude);
         _loading = false;
+        _arrived = true;
       });
-      _listen();
+      return;
+    }
+
+    await _loadRoute(origin: raw, initial: true);
+  }
+
+  Future<void> _loadRoute({
+    required LatLng origin,
+    required bool initial,
+  }) async {
+    if (initial) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    } else {
+      setState(() => _rerouting = true);
+    }
+
+    try {
+      final route = await _service.bestWalkingRoute(from: origin, to: _dest);
+      if (!mounted) return;
+
+      _applyRoute(route, origin);
+
+      if (initial) {
+        final display = _displayGps ?? origin;
+        final initialProgress = _progress;
+        if (initialProgress != null) {
+          _setDotInitial(_dotPoint(initialProgress, display));
+        }
+        setState(() => _loading = false);
+        _listen();
+      } else {
+        setState(() => _rerouting = false);
+      }
     } on RoutingException catch (e) {
-      if (mounted) {
+      if (!mounted) return;
+      if (initial) {
         setState(() {
           _loading = false;
           _error = e.message;
         });
+      } else {
+        setState(() => _rerouting = false);
       }
     } catch (e) {
-      debugPrint('Navigation error: $e');
-      if (mounted) {
+      debugPrint('Navigation route error: $e');
+      if (!mounted) return;
+      if (initial) {
         setState(() {
           _loading = false;
           _error = 'Could not get directions right now.';
         });
+      } else {
+        setState(() => _rerouting = false);
       }
     }
+  }
+
+  void _applyRoute(RouteInfo route, LatLng origin) {
+    final display = _displayGps ?? origin;
+    final gap = _endGap(route);
+
+    setState(() {
+      _route = route;
+      _progress = computeProgress(route, display);
+      _destinationNeedsReview =
+          !_destinationConfirmed && gap > _destinationReviewGapMeters;
+    });
   }
 
   /// Fallback when in-app directions cannot be fetched (no connection,
@@ -148,7 +419,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
   Future<void> _openInGoogleMaps() async {
     final uri = Uri.https('www.google.com', '/maps/dir/', {
       'api': '1',
-      'destination': '${widget.space.lat},${widget.space.lng}',
+      'destination': '${_dest.latitude},${_dest.longitude}',
       'travelmode': 'walking',
     });
     try {
@@ -162,11 +433,23 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
 
   void _listen() {
     _sub?.cancel();
-    _sub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
+
+    final LocationSettings settings;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      settings = AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-      ),
+        distanceFilter: 2,
+        intervalDuration: const Duration(seconds: 1),
+      );
+    } else {
+      settings = const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 2,
+      );
+    }
+
+    _sub = Geolocator.getPositionStream(
+      locationSettings: settings,
     ).listen(_onPosition, onError: (Object e) {
       debugPrint('Position stream error: $e');
     });
@@ -174,13 +457,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
 
   void _onPosition(Position p) {
     final route = _route;
-    if (route == null || _arrived) return;
+    if (route == null || _arrived || !_isUsablePosition(p)) return;
 
-    final progress = computeProgress(route, p.latitude, p.longitude);
-    final arrived = isInsideGeofence(p, widget.space);
+    final raw = _rawLatLng(p);
+    final display = _smoothPosition(_displayGps, raw);
+
+    final progress = computeProgress(route, display);
+    final rawSnap = snapToRoute(raw, route.points);
+    final arrived =
+        isInsideGeofence(p, widget.space) || _nearDestination(p, _dest);
 
     setState(() {
       _pos = p;
+      _displayGps = display;
       _progress = progress;
       _arrived = arrived;
     });
@@ -191,54 +480,105 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
     }
 
     if (p.speed > 1 && p.heading >= 0) _bearing = p.heading;
-    if (_following) _followCamera(p);
-    if (progress.offRouteMeters > 40) _maybeReroute(p);
+
+    final targetDot = _dotPoint(progress, raw);
+    _animateDotTo(targetDot);
+    if (_following) _followCamera(_animatedDot);
+
+    if (rawSnap.distanceMeters > _offRouteMeters) {
+      _offRouteFixes++;
+      if (_offRouteFixes >= 3) _maybeReroute(p);
+    } else {
+      _offRouteFixes = 0;
+    }
   }
 
-  Future<void> _followCamera(Position p) async {
+  LatLng _dotPoint(RouteProgress progress, LatLng raw) {
+    if (progress.snap.distanceMeters <= _snapMeters) {
+      return progress.snap.point;
+    }
+    return _displayGps ?? raw;
+  }
+
+  LatLng _currentDotPoint() => _animatedDot;
+
+  Future<void> _runCameraUpdate(
+    Future<void> Function(GoogleMapController controller) update,
+  ) async {
     final c = _map;
     if (c == null) return;
+
+    _cameraUpdates++;
     _animating = true;
     try {
-      await c.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
-        target: LatLng(p.latitude, p.longitude),
+      await update(c);
+    } catch (_) {
+      // The map may be closing; ignore.
+    } finally {
+      _cameraUpdates--;
+      if (_cameraUpdates == 0 && mounted) {
+        _animating = false;
+      }
+    }
+  }
+
+  Future<void> _followCamera(LatLng target) {
+    return _runCameraUpdate((c) {
+      return c.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
+        target: target,
         zoom: 18,
         bearing: _bearing,
         tilt: 40,
       )));
-    } catch (_) {
-      // The map may be closing; ignore.
-    } finally {
-      _animating = false;
-    }
+    });
   }
 
-  /// Asks for a new route when the user leaves the current one
-  /// (at most once every 15 seconds).
+  void _followAnimatedDot(LatLng target) {
+    _runCameraUpdate((c) => c.moveCamera(CameraUpdate.newLatLng(target)));
+  }
+
+  /// Asks for a new route when the raw GPS position leaves the current one
+  /// (at most once every 10 seconds, after 3 consecutive off-route fixes).
   Future<void> _maybeReroute(Position p) async {
     if (_rerouting) return;
     final last = _lastReroute;
     if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 15)) {
+        DateTime.now().difference(last) < _rerouteCooldown) {
       return;
     }
+
     _lastReroute = DateTime.now();
     setState(() => _rerouting = true);
+
     try {
-      final route = await _service.walkingRoute(
-        from: LatLng(p.latitude, p.longitude),
+      final route = await _service.bestWalkingRoute(
+        from: _rawLatLng(p),
         to: _dest,
       );
       if (!mounted) return;
-      setState(() {
-        _route = route;
-        _progress = computeProgress(route, p.latitude, p.longitude);
-      });
+      _applyRoute(route, _rawLatLng(p));
     } catch (e) {
       debugPrint('Reroute failed: $e');
     } finally {
       if (mounted) setState(() => _rerouting = false);
     }
+  }
+
+  void _confirmDestination() {
+    setState(() {
+      _destinationConfirmed = true;
+      _destinationNeedsReview = false;
+    });
+  }
+
+  Future<void> _onDestinationDragEnd(LatLng point) async {
+    final origin = _pos == null ? point : _rawLatLng(_pos!);
+    setState(() {
+      _destination = point;
+      _destinationConfirmed = false;
+      _destinationNeedsReview = true;
+    });
+    await _loadRoute(origin: origin, initial: false);
   }
 
   // ---- UI ----------------------------------------------------------------
@@ -317,29 +657,115 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
     );
   }
 
+  Set<Polyline> _buildPolylines(RouteInfo route, LatLng dot) {
+    final pts = route.points;
+    if (pts.isEmpty) return const <Polyline>{};
+
+    final progress = _progress;
+    final anchor = progress?.snap.point ?? pts.first;
+    final segmentIndex = progress?.snap.segmentIndex ?? 0;
+
+    final out = <Polyline>{};
+
+    final startGap = Geolocator.distanceBetween(
+      dot.latitude,
+      dot.longitude,
+      anchor.latitude,
+      anchor.longitude,
+    );
+    if (startGap > 2) {
+      out.add(_dashedPolyline('routeStartGap', [dot, anchor]));
+    }
+
+    final solidPoints = <LatLng>[anchor];
+    for (var i = segmentIndex + 1; i < pts.length; i++) {
+      solidPoints.add(pts[i]);
+    }
+
+    if (solidPoints.isNotEmpty) {
+      final end = solidPoints.last;
+      final endGap = Geolocator.distanceBetween(
+        end.latitude,
+        end.longitude,
+        _dest.latitude,
+        _dest.longitude,
+      );
+
+      if (endGap <= 2) {
+        solidPoints[solidPoints.length - 1] = _dest;
+      } else {
+        out.add(_dashedPolyline('routeEndGap', [end, _dest]));
+      }
+    }
+
+    if (solidPoints.length >= 2) {
+      out.add(Polyline(
+        polylineId: const PolylineId('routeCasing'),
+        points: solidPoints,
+        width: 12,
+        color: Colors.white,
+        jointType: JointType.round,
+        startCap: Cap.roundCap,
+        endCap: Cap.roundCap,
+        zIndex: 1,
+      ));
+      out.add(Polyline(
+        polylineId: const PolylineId('route'),
+        points: solidPoints,
+        width: 8,
+        color: Colors.blue.shade700,
+        jointType: JointType.round,
+        startCap: Cap.roundCap,
+        endCap: Cap.roundCap,
+        zIndex: 2,
+      ));
+    }
+
+    return out;
+  }
+
+  Polyline _dashedPolyline(String id, List<LatLng> points) {
+    return Polyline(
+      polylineId: PolylineId(id),
+      points: points,
+      width: 4,
+      color: Colors.blue.shade300.withValues(alpha: 0.9),
+      patterns: [PatternItem.dash(12), PatternItem.gap(8)],
+      jointType: JointType.round,
+      startCap: Cap.roundCap,
+      endCap: Cap.roundCap,
+    );
+  }
+
   Widget _buildNavigation(RouteInfo route) {
     final progress = _progress!;
-    final pos = _pos!;
     final space = widget.space;
 
-    // What the banner shows
+    final dot = _animatedDot;
+
     final steps = route.steps;
-    final atStart = progress.traveledMeters < 15 && steps.isNotEmpty;
+    final rawStepIndex = progress.stepIndex;
+    final currentStepIndex = steps.isEmpty
+        ? -1
+        : rawStepIndex < 0
+            ? 0
+            : rawStepIndex >= steps.length
+                ? steps.length - 1
+                : rawStepIndex;
+    final nextStepIndex = currentStepIndex + 1;
+    final nextStep = nextStepIndex < steps.length ? steps[nextStepIndex] : null;
+
     String instruction;
     IconData icon;
     if (_arrived) {
       instruction = 'You have arrived';
       icon = Icons.flag;
-    } else if (atStart) {
-      instruction = steps.first.instruction;
-      icon = _iconForType(steps.first.type);
-    } else if (progress.stepIndex + 1 < steps.length) {
-      final next = steps[progress.stepIndex + 1];
-      instruction = next.instruction;
-      icon = _iconForType(next.type);
+    } else if (nextStep != null) {
+      instruction = nextStep.instruction;
+      icon = _iconForType(nextStep.type);
     } else {
       instruction = 'Continue to your destination';
-      icon = Icons.flag;
+      icon = Icons.straight;
     }
 
     final remainingTime = route.distanceMeters <= 0
@@ -351,20 +777,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
       children: [
         GoogleMap(
           initialCameraPosition: CameraPosition(
-            target: LatLng(pos.latitude, pos.longitude),
+            target: dot,
             zoom: 17,
           ),
-          polylines: {
-            Polyline(
-              polylineId: const PolylineId('route'),
-              points: route.points,
-              width: 6,
-              color: Colors.blue.shade700,
-              jointType: JointType.round,
-              startCap: Cap.roundCap,
-              endCap: Cap.roundCap,
-            ),
-          },
+          polylines: _buildPolylines(route, dot),
           polygons: {
             if (space.boundary.length >= 3)
               Polygon(
@@ -376,13 +792,31 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
               ),
           },
           markers: {
+            if (_userDotIcon != null)
+              Marker(
+                markerId: const MarkerId('userDot'),
+                position: dot,
+                icon: _userDotIcon!,
+                anchor: const Offset(0.5, 0.5),
+                flat: false,
+                draggable: false,
+                infoWindow: InfoWindow.noText,
+                zIndexInt: 3,
+              ),
             Marker(
               markerId: const MarkerId('destination'),
               position: _dest,
-              infoWindow: InfoWindow(title: space.name),
+              infoWindow: InfoWindow(
+                title: space.name,
+                snippet: _destinationLabel,
+              ),
+              draggable: _destinationNeedsReview,
+              onDragEnd: (point) {
+                _onDestinationDragEnd(point);
+              },
             ),
           },
-          myLocationEnabled: true,
+          myLocationEnabled: false,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,
@@ -409,6 +843,16 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
           ),
         ),
 
+        if (_destinationNeedsReview && !_arrived)
+          Positioned(
+            top: 100,
+            left: 16,
+            right: 16,
+            child: _DestinationReviewBar(
+              onConfirm: _confirmDestination,
+            ),
+          ),
+
         // Bottom panel
         Positioned(
           left: 0,
@@ -426,7 +870,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
                     tooltip: 'Recenter',
                     onPressed: () {
                       setState(() => _following = true);
-                      _followCamera(pos);
+                      _followCamera(_currentDotPoint());
                     },
                     child: const Icon(Icons.my_location),
                   ),
@@ -482,6 +926,19 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen> {
   }
 }
 
+class LatLngTween extends Tween<LatLng> {
+  LatLngTween({
+    required LatLng begin,
+    required LatLng end,
+  }) : super(begin: begin, end: end);
+
+  @override
+  LatLng lerp(double t) => LatLng(
+        begin!.latitude + (end!.latitude - begin!.latitude) * t,
+        begin!.longitude + (end!.longitude - begin!.longitude) * t,
+      );
+}
+
 class _InstructionBanner extends StatelessWidget {
   const _InstructionBanner({
     required this.icon,
@@ -527,6 +984,40 @@ class _InstructionBanner extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DestinationReviewBar extends StatelessWidget {
+  const _DestinationReviewBar({
+    required this.onConfirm,
+  });
+
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      elevation: 4,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Icons.edit_location, color: scheme.primary),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text('Drag the pin to the entrance, then confirm.'),
+            ),
+            TextButton(
+              onPressed: onConfirm,
+              child: const Text('Confirm'),
             ),
           ],
         ),

@@ -20,7 +20,10 @@ final greenSpaceRepositoryProvider = Provider<GreenSpaceRepository>(
   ),
 );
 
-/// The user's current position (null if unavailable).
+final locationAccessProvider = FutureProvider<LocationAccess>(
+  (ref) => LocationService.accessStatus(),
+);
+
 final userPositionProvider = FutureProvider<Position?>(
-  (ref) => LocationService.currentPosition(),
+  (ref) => LocationService.freshPositionIfPermitted(),
 );
