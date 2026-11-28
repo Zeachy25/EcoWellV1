@@ -91,6 +91,9 @@ abstract final class CacheKeys {
   static const feedFollowing = 'feed_following';
   static const greenSpaces = 'green_spaces';
 
+  /// Personal name clip info, per account.
+  static String nameClip(String uid) => 'name_clip:$uid';
+
   /// Activities are cached per type ("breathing", "grounding").
   static String activities(String type) => 'activities:$type';
 

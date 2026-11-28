@@ -16,7 +16,7 @@ final profileProvider = FutureProvider.autoDispose<Map<String, dynamic>>(
     try {
       final row = await supabase
           .from('profiles')
-          .select('id, full_name, avatar_url, streak_count, birthdate, consented_at')
+          .select('id, full_name, avatar_url, streak_count, birthdate, consented_at, created_at')
           .single()
           // With no connection, fail after 8 seconds so the screen can show
           // the saved copy instead of waiting forever.

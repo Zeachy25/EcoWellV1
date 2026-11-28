@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 
@@ -25,6 +24,10 @@ import '../../announcements/presentation/announcement_bell.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import 'streak_status.dart';
 import '../data/profile_providers.dart';
+import '../../../core/audio/audio_assets.dart';
+import '../../activities/presentation/activity_support.dart';
+import '../data/greeting_welcome_storage.dart';
+import '../data/name_clip.dart';
 import 'active_visit_card.dart';
 import 'hero_banner.dart';
 import 'home_search_bar.dart';
@@ -64,6 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   DateTime? _pausedAt;
   Timer? _ticker;
   String _latestName = '';
+  DateTime? _latestCreatedAt;
 
   Timer? _searchDebounce;
   String _query = '';
@@ -74,7 +78,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final GlobalKey _headerKey = GlobalKey();
   double? _headerHeight;
   late final ScrollController _scrollController;
-  final FlutterTts _tts = FlutterTts();
+  final VoiceGuide _voice = VoiceGuide();
+  String _ensuredKey = '';
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
 
   @override
@@ -104,7 +109,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
-    _tts.stop();
+    _voice.dispose();
     _searchDebounce?.cancel();
     homeSearchQuery.removeListener(_onSearchChanged);
     _scrollController.dispose();
@@ -132,27 +137,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  /// Speaks "Good evening, Reyan. Welcome back to EcoWell." once the name is
-  /// known. Does nothing while the profile is still loading.
-  void _speakGreeting() {
-    final first = _latestName.trim().isEmpty
-        ? ''
-        : _latestName.trim().split(RegExp(r'\s+')).first;
-    if (first.isEmpty || !mounted) return;
-    _speak('${_Header._greeting()}, $first. Welcome back to EcoWell.');
+  static String _dayPeriod() {
+    final h = DateTime.now().hour;
+    return h < 12 ? 'morning' : (h < 18 ? 'afternoon' : 'evening');
   }
 
-  /// Reads the greeting aloud with the phone's own voice (works offline).
-  Future<void> _speak(String text) async {
-    try {
-      await _tts.stop();
-      await _tts.setLanguage('en-US');
-      await _tts.setSpeechRate(0.45);
-      await _tts.setPitch(1.0);
-      await _tts.speak(text);
-    } catch (e) {
-      debugPrint('Greeting voice error: $e');
+  Future<void> _speakGreeting() async {
+    final name = _latestName.trim();
+    if (name.isEmpty || !mounted) return;
+    final uid = _userId;
+    await GreetingWelcomeStorage.seedFromAccount(uid, _latestCreatedAt);
+    final isFirstGreeting = await GreetingWelcomeStorage.shouldPlayWelcome(uid);
+    final closingAsset = isFirstGreeting
+        ? AudioAssets.welcome
+        : AudioAssets.welcomeBack;
+    final clips = ref.read(nameClipProvider);
+
+    String? namePath;
+    if (uid.isNotEmpty) {
+      namePath = await clips.cachedPath(uid, name);
+      if (namePath == null && ref.read(isOnlineProvider)) {
+        try {
+          await clips.ensure(uid, name).timeout(const Duration(seconds: 5));
+          namePath = await clips.cachedPath(uid, name);
+        } catch (_) {}
+      }
     }
+    if (!mounted) return;
+    await _voice.playSequence([
+      VoiceClip.asset(AudioAssets.greetingFor(_dayPeriod())),
+      if (namePath != null) VoiceClip.file(namePath),
+      VoiceClip.asset(closingAsset),
+    ]);
   }
 
   /// A live streak opens the celebration pop-up. An ended or empty streak
@@ -287,6 +303,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final ref = this.ref;
+    final online = ref.watch(isOnlineProvider); // NEW
     // --- function: unchanged ---
     ref.listen<AsyncValue<Map<String, dynamic>>>(profileProvider, (_, next) {
       next.whenData((p) {
@@ -305,6 +322,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final p = profile.hasValue ? profile.value : null;
     final name = p == null ? '' : '${p['full_name']}';
     final userId = p?['id'] as String? ?? '';
+    final rawCreatedAt = p?['created_at'];
+    DateTime? createdAt;
+    if (rawCreatedAt is String) {
+      createdAt = DateTime.tryParse(rawCreatedAt)?.toLocal();
+    }
     final streak = p?['streak_count'];
     final streakNum = streak is num ? streak.toInt() : 0;
     final profileFailed = profile.hasError && !profile.hasValue;
@@ -367,9 +389,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     // First open of the app: greet as soon as the name has loaded.
     _latestName = name;
+    _latestCreatedAt = createdAt;
     if (_kAutoGreeting && !_greetedThisLaunch && name.trim().isNotEmpty) {
       _greetedThisLaunch = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _speakGreeting());
+    }
+
+    final ensureKey = '$userId|${name.trim()}';
+    if (online &&
+        userId.isNotEmpty &&
+        name.trim().isNotEmpty &&
+        _ensuredKey != ensureKey) {
+      _ensuredKey = ensureKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          final clips = ref.read(nameClipProvider);
+          unawaited(clips.cleanupLegacy(userId));
+          unawaited(clips.ensure(userId, name));
+        }
+      });
     }
 
     // Banner size, used to decide how much green sits behind it.
@@ -560,7 +598,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: _Header(
                 key: _headerKey,
                 name: name,
-                onSpeak: _speak,
+                onSpeak: _speakGreeting,
                 onProfile: userId.isEmpty
                     ? null
                     : () => context.push('/u/$userId'),
@@ -593,7 +631,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 class _Header extends StatelessWidget {
   final String name;
   final VoidCallback? onProfile;
-  final ValueChanged<String>? onSpeak;
+  final VoidCallback? onSpeak;
 
   const _Header({
     super.key,
@@ -695,9 +733,7 @@ class _Header extends StatelessWidget {
                   label: canSpeak ? 'Hear your greeting' : null,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: canSpeak
-                        ? () => onSpeak!('$greeting. Welcome back to EcoWell.')
-                        : null,
+                    onTap: canSpeak ? onSpeak : null,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Text(

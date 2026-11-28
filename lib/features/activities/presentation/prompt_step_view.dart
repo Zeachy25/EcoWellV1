@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../domain/activity_models.dart';
+import 'activity_audio.dart';
 import 'activity_support.dart';
 
 /// A text step: the instruction is shown and read aloud.
@@ -23,10 +26,15 @@ class PromptStepView extends StatefulWidget {
 }
 
 class _PromptStepViewState extends State<PromptStepView> {
+  void _playPrompt() {
+    final asset = ActivityAudio.forStep(widget.step);
+    if (asset.isNotEmpty) unawaited(widget.voice?.play(asset));
+  }
+
   @override
   void initState() {
     super.initState();
-    widget.voice?.speak('${widget.step.title}. ${widget.step.text}');
+    _playPrompt();
   }
 
   @override
@@ -57,17 +65,22 @@ class _PromptStepViewState extends State<PromptStepView> {
                       ),
                     ),
                     const SizedBox(height: 28),
-                    Text(widget.step.title,
-                        textAlign: TextAlign.center,
-                        style: text.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold)),
+                    Text(
+                      widget.step.title,
+                      textAlign: TextAlign.center,
+                      style: text.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    Text(widget.step.text,
-                        textAlign: TextAlign.center, style: text.bodyLarge),
+                    Text(
+                      widget.step.text,
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge,
+                    ),
                     const SizedBox(height: 12),
                     TextButton.icon(
-                      onPressed: () => widget.voice?.speak(
-                          '${widget.step.title}. ${widget.step.text}'),
+                      onPressed: _playPrompt,
                       icon: const Icon(Icons.replay),
                       label: const Text('Hear again'),
                     ),

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/audio/audio_assets.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../visit/data/visit_repository.dart';
 import '../data/activity_repository.dart';
@@ -83,7 +86,7 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
   Future<void> _finish() async {
     if (_done) return;
     setState(() => _done = true);
-    _voice.speak('Well done. Take a moment to notice how you feel.');
+    unawaited(_voice.play(AudioAssets.completion));
     try {
       final active = await ref.read(visitRepositoryProvider).fetchActiveVisit();
       await ref
@@ -103,7 +106,9 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
         title: Text(_a.title),
         actions: [
           IconButton(
-            tooltip: _voice.enabled ? 'Mute voice guide' : 'Turn on voice guide',
+            tooltip: _voice.enabled
+                ? 'Mute voice guide'
+                : 'Turn on voice guide',
             icon: Icon(_voice.enabled ? Icons.volume_up : Icons.volume_off),
             onPressed: () {
               setState(() => _voice.enabled = !_voice.enabled);
@@ -152,23 +157,24 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
         TweenAnimationBuilder<double>(
           tween: Tween(end: (_index + 1) / _a.steps.length),
           duration: const Duration(milliseconds: 500),
-          builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 6),
+          builder: (_, v, __) =>
+              LinearProgressIndicator(value: v, minHeight: 6),
         ),
         Expanded(
           child: step.isBreathing
-                ? BreathingStepView(
-                    key: ValueKey('step-$_index'),
-                    step: step,
-                    voice: _voice,
-                    onDone: _next,
-                  )
-                : PromptStepView(
-                    key: ValueKey('step-$_index'),
-                    step: step,
-                    voice: _voice,
-                    isLast: isLast,
-                    onNext: _next,
-                  ),
+              ? BreathingStepView(
+                  key: ValueKey('step-$_index'),
+                  step: step,
+                  voice: _voice,
+                  onDone: _next,
+                )
+              : PromptStepView(
+                  key: ValueKey('step-$_index'),
+                  step: step,
+                  voice: _voice,
+                  isLast: isLast,
+                  onNext: _next,
+                ),
         ),
       ],
     );
@@ -203,13 +209,19 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
                             ),
                           ),
                     const SizedBox(height: 24),
-                    Text(_a.title,
-                        textAlign: TextAlign.center,
-                        style: text.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold)),
+                    Text(
+                      _a.title,
+                      textAlign: TextAlign.center,
+                      style: text.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     const SizedBox(height: 12),
-                    Text(_a.description,
-                        textAlign: TextAlign.center, style: text.bodyLarge),
+                    Text(
+                      _a.description,
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge,
+                    ),
                     const SizedBox(height: 16),
                     Wrap(
                       spacing: 8,

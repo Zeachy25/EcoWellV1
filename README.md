@@ -50,6 +50,7 @@ arrive, reflect on how they feel, and share experiences with the community.
 - Supabase project, Google Maps API key, and OpenRouteService API key for
   backend, map, and routing functionality
 - A Gemini API key for the AI wellness coach
+- An ElevenLabs API key and voice ID for personalized spoken names (optional)
 
 ## Configure services
 
@@ -77,6 +78,18 @@ Before running against your own backend:
    verification enabled. See
    [docs/ai-assistant-changes.md](docs/ai-assistant-changes.md) for the full
    setup, safety, and architecture notes.
+7. To enable the spoken user name in Home greetings, set the
+   `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` Supabase secrets, then deploy
+   the function:
+
+   ```sh
+   supabase secrets set ELEVENLABS_API_KEY=your_key
+   supabase secrets set ELEVENLABS_VOICE_ID=your_voice_id
+   supabase functions deploy greeting-clip
+   ```
+
+   The key stays server-side; the app only receives the generated audio. The
+   bundled pre-recorded clips work without these secrets.
 
 The app requests location, notification, and photo-library permissions when
 needed. Photo access is used by the Android in-app My Day gallery; Android's

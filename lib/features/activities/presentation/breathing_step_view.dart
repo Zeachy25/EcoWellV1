@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../domain/activity_models.dart';
+import 'activity_audio.dart';
 import 'activity_support.dart';
 import 'lungs_view.dart';
 
@@ -74,10 +75,14 @@ class _BreathingStepViewState extends State<BreathingStepView>
       ..forward(from: 0);
     _target = _expansionFor(_phase);
     if (_target != null) {
-      _lungs.animateTo(_target!,
-          duration: Duration(seconds: _phase.seconds), curve: Curves.easeInOut);
+      _lungs.animateTo(
+        _target!,
+        duration: Duration(seconds: _phase.seconds),
+        curve: Curves.easeInOut,
+      );
     }
-    widget.voice?.speak(_phase.label);
+    final asset = ActivityAudio.forBreathPhase(_phase);
+    if (asset.isNotEmpty) unawaited(widget.voice?.play(asset));
   }
 
   /// 0..1 lung fullness for a phase. Uses the phase's `to` value when it has
@@ -101,8 +106,12 @@ class _BreathingStepViewState extends State<BreathingStepView>
       widget.voice?.stop();
     } else {
       _phaseCtl.forward();
-      if (_target != null) _lungs.animateTo(_target!,
-          duration: Duration(seconds: _secondsLeft), curve: Curves.easeInOut);
+      if (_target != null)
+        _lungs.animateTo(
+          _target!,
+          duration: Duration(seconds: _secondsLeft),
+          curve: Curves.easeInOut,
+        );
     }
   }
 
@@ -174,8 +183,8 @@ class _BreathingStepViewState extends State<BreathingStepView>
                               color: i < _round
                                   ? scheme.primary
                                   : i == _round
-                                      ? scheme.primary.withOpacity(.6)
-                                      : scheme.outlineVariant,
+                                  ? scheme.primary.withOpacity(.6)
+                                  : scheme.outlineVariant,
                             ),
                           ),
                       ],
@@ -185,12 +194,16 @@ class _BreathingStepViewState extends State<BreathingStepView>
                     const SizedBox(height: 16),
                     Text(
                       _phase.label,
-                      style: text.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                      style: text.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    Text('$_secondsLeft',
-                        style: text.displayMedium
-                            ?.copyWith(color: scheme.primary)),
+                    Text(
+                      '$_secondsLeft',
+                      style: text.displayMedium?.copyWith(
+                        color: scheme.primary,
+                      ),
+                    ),
                   ],
                 ),
               ),

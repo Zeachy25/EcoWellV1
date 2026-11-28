@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/legal.dart';
 import '../../../core/offline/json_cache.dart';
+import '../../home/data/greeting_welcome_storage.dart';
 
 class AuthRepository {
   AuthRepository(this._client, {JsonCache? cache}) : _cache = cache;
@@ -21,10 +22,8 @@ class AuthRepository {
     required String password,
     required String fullName,
     required DateTime birthdate,
-  }) {
-    // The database trigger reads these values to create the profile,
-    // enforce the 18-60 age rule and record consent.
-    return _client.auth.signUp(
+  }) async {
+    final res = await _client.auth.signUp(
       email: email,
       password: password,
       data: {
@@ -33,6 +32,8 @@ class AuthRepository {
         'consent_version': kConsentVersion,
       },
     );
+    await GreetingWelcomeStorage.markPending(res.user?.id ?? '');
+    return res;
   }
 
   Future<AuthResponse> signIn({
@@ -67,23 +68,30 @@ class AuthRepository {
   /// when it is still missing. The database rejects ages outside 18-60.
   Future<void> completeProfile({DateTime? birthdate}) async {
     final uid = _client.auth.currentUser!.id;
-    await _client.from('profiles').update({
-      if (birthdate != null) 'birthdate': _formatDate(birthdate),
-      'consented_at': DateTime.now().toUtc().toIso8601String(),
-      'consent_version': kConsentVersion,
-    }).eq('id', uid);
+    await _client
+        .from('profiles')
+        .update({
+          if (birthdate != null) 'birthdate': _formatDate(birthdate),
+          'consented_at': DateTime.now().toUtc().toIso8601String(),
+          'consent_version': kConsentVersion,
+        })
+        .eq('id', uid);
   }
 
   /// Confirms a new account with the 6-digit code from the email.
   Future<AuthResponse> verifySignupCode({
     required String email,
     required String code,
-  }) {
-    return _client.auth.verifyOTP(
+  }) async {
+    final res = await _client.auth.verifyOTP(
       email: email,
       token: code,
       type: OtpType.signup,
     );
+    await GreetingWelcomeStorage.markPending(
+      res.user?.id ?? res.session?.user.id ?? '',
+    );
+    return res;
   }
 
   Future<void> resendSignupCode(String email) async {
@@ -116,7 +124,8 @@ class AuthRepository {
   static int ageOf(DateTime birthdate) {
     final now = DateTime.now();
     var age = now.year - birthdate.year;
-    final hadBirthday = now.month > birthdate.month ||
+    final hadBirthday =
+        now.month > birthdate.month ||
         (now.month == birthdate.month && now.day >= birthdate.day);
     if (!hadBirthday) age--;
     return age;
