@@ -11,25 +11,8 @@ import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'user_avatar.dart';
 
-/// Opens the comments of a post. [onCountChanged] gets the new total.
-/// The post's author may delete any comment on it.
-Future<void> showCommentsSheet(
-  BuildContext context, {
-  required FeedPost post,
-  required ValueChanged<int> onCountChanged,
-}) {
-  return _showSheet(
-    context,
-    onCountChanged: onCountChanged,
-    sourceFor: (repo) => CommentsSource(
-      what: 'comment',
-      load: () => repo.fetchComments(post.id),
-      add: (text) => repo.addComment(post.id, text),
-      delete: repo.deleteComment,
-      moderatorId: post.author.id,
-    ),
-  );
-}
+// Post comments open the Discussion page (post_discussion_screen.dart);
+// this sheet is for the comments of a green space.
 
 /// Opens the comments of a green space. [onCountChanged] gets the new total.
 Future<void> showPlaceCommentsSheet(

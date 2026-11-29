@@ -5,32 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Comments in memory; only what the comments sheet calls.
+/// Place comments in memory; only what the comments sheet calls.
+/// (Post comments open the Discussion page: post_discussion_test.dart.)
 class _FakeRepo implements CommunityRepository {
   _FakeRepo(this.me);
 
   final String me;
-  final postComments = <PostComment>[];
   final placeComments = <PlaceComment>[];
   final deleted = <String>[];
 
   @override
   String get currentUserId => me;
-
-  @override
-  Future<List<PostComment>> fetchComments(String postId) async =>
-      List.of(postComments);
-
-  @override
-  Future<void> addComment(String postId, String body) async {
-    postComments.add(_post('new', me, body));
-  }
-
-  @override
-  Future<void> deleteComment(String commentId) async {
-    deleted.add(commentId);
-    postComments.removeWhere((c) => c.id == commentId);
-  }
 
   @override
   Future<List<PlaceComment>> fetchPlaceComments(String placeId) async =>
@@ -46,14 +31,6 @@ class _FakeRepo implements CommunityRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-PostComment _post(String id, String userId, String body) => PostComment(
-  id: id,
-  userId: userId,
-  authorName: 'User $userId',
-  body: body,
-  createdAt: DateTime(2026, 11, 28),
-);
-
 PlaceComment _place(String id, String userId, String body) => PlaceComment(
   id: id,
   userId: userId,
@@ -61,12 +38,6 @@ PlaceComment _place(String id, String userId, String body) => PlaceComment(
   body: body,
   createdAt: DateTime(2026, 11, 28),
 );
-
-FeedPost _feedPost({required String authorId}) => FeedPost.fromJson({
-  'id': 'post-1',
-  'created_at': '2026-11-28T01:00:00Z',
-  'author': {'id': authorId, 'name': 'Author'},
-});
 
 /// Pumps a button that opens the sheet, taps it and waits for the comments.
 Future<void> _open(
@@ -94,46 +65,6 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets('lists comments and deletes your own', (tester) async {
-    final repo = _FakeRepo('me')
-      ..postComments.addAll([
-        _post('c1', 'me', 'Lovely spot'),
-        _post('c2', 'other', 'Agreed'),
-      ]);
-    var count = -1;
-    await _open(tester, repo, (context) {
-      showCommentsSheet(
-        context,
-        post: _feedPost(authorId: 'someone-else'),
-        onCountChanged: (n) => count = n,
-      );
-    });
-
-    expect(find.text('Lovely spot'), findsOneWidget);
-    expect(find.text('Agreed'), findsOneWidget);
-    // Not the post's author: only my own comment can be deleted.
-    expect(find.byTooltip('Delete'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Delete'));
-    await tester.pumpAndSettle();
-    expect(repo.deleted, ['c1']);
-    expect(find.text('Lovely spot'), findsNothing);
-    expect(count, 1);
-  });
-
-  testWidgets("the post's author may delete every comment", (tester) async {
-    final repo = _FakeRepo('me')
-      ..postComments.addAll([_post('c1', 'a', 'One'), _post('c2', 'b', 'Two')]);
-    await _open(tester, repo, (context) {
-      showCommentsSheet(
-        context,
-        post: _feedPost(authorId: 'me'),
-        onCountChanged: (_) {},
-      );
-    });
-    expect(find.byTooltip('Delete'), findsNWidgets(2));
-  });
-
   testWidgets('place comments: only your own can be deleted', (tester) async {
     final repo = _FakeRepo('me')
       ..placeComments.addAll([

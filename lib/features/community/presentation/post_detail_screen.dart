@@ -117,6 +117,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
           isMine: post.author.id == _repo.currentUserId,
           onLike: () => toggleLike(post),
           onComments: () => openComments(post),
+          onLikesTap: () => openLikers(post),
           onShare: () => sharePost(post),
           onMenu: (a) => onPostMenu(post, a),
           onAuthorTap: (userId) => context.push('/u/$userId'),

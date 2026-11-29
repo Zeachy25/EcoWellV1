@@ -227,6 +227,76 @@ class CommunityRepository {
     await _client.from('post_comments').delete().eq('id', commentId);
   }
 
+  /// Everyone who liked [postId], newest first, one page at a time: pass
+  /// the `likedAt` of the last person shown as [before] for the next page.
+  Future<List<PostLiker>> fetchPostLikers(
+    String postId, {
+    DateTime? before,
+    int limit = 30,
+  }) async {
+    final res = await _client.rpc(
+      'get_post_likers',
+      params: {
+        'p_post_id': postId,
+        'p_limit': limit,
+        'p_before': before?.toUtc().toIso8601String(),
+      },
+    );
+    return [
+      for (final r in (res as List<dynamic>))
+        PostLiker.fromJson(Map<String, dynamic>.from(r as Map)),
+    ];
+  }
+
+  /// Heart on a comment (needs `supabase/explore.sql`).
+  Future<void> setCommentLike(String commentId, bool like) async {
+    if (like) {
+      await _client
+          .from('post_comment_likes')
+          .upsert(
+            {'comment_id': commentId, 'user_id': currentUserId},
+            onConflict: 'comment_id,user_id',
+            ignoreDuplicates: true,
+          );
+    } else {
+      await _client
+          .from('post_comment_likes')
+          .delete()
+          .eq('comment_id', commentId)
+          .eq('user_id', currentUserId);
+    }
+  }
+
+  // ---- trending green spaces ----------------------------------------------------
+
+  /// Green spaces with the most completed visits this week, for the row on
+  /// Explore. Kept on the phone so the row still shows offline.
+  Future<List<TrendingPlace>> fetchTrendingPlaces({
+    int days = 7,
+    int limit = 10,
+  }) async {
+    try {
+      final res = await _client
+          .rpc(
+            'get_trending_places',
+            params: {'p_days': days, 'p_limit': limit},
+          )
+          .timeout(const Duration(seconds: 8));
+      await _cache.write(CacheKeys.trendingPlaces, res);
+      return _parseTrending(res);
+    } catch (e) {
+      logDebug('Trending places failed, trying cache: $e');
+      final cached = await _cache.read(CacheKeys.trendingPlaces);
+      if (cached is List) return _parseTrending(cached);
+      rethrow;
+    }
+  }
+
+  List<TrendingPlace> _parseTrending(Object? rows) => [
+    for (final r in (rows as List<dynamic>? ?? const []))
+      if (r is Map) ?TrendingPlace.fromJson(Map<String, dynamic>.from(r)),
+  ];
+
   // ---- place likes and comments ---------------------------------------------
 
   /// Like / comment counts per place (keyed by place id). One RPC call for

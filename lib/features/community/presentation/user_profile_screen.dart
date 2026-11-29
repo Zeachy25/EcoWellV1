@@ -682,6 +682,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           isMine: post.author.id == _repo.currentUserId,
           onLike: () => toggleLike(post),
           onComments: () => openComments(post),
+          onLikesTap: () => openLikers(post),
           onShare: () => sharePost(post),
           onMenu: (a) => onPostMenu(post, a),
           onAuthorTap: _openProfile,

@@ -169,6 +169,8 @@ class PostComment implements CommentData {
     required this.body,
     required this.createdAt,
     this.authorAvatar,
+    this.likeCount = 0,
+    this.likedByMe = false,
   });
 
   @override
@@ -184,6 +186,21 @@ class PostComment implements CommentData {
   @override
   final DateTime createdAt;
 
+  /// Hearts on this comment (0 until `supabase/explore.sql` is applied).
+  final int likeCount;
+  final bool likedByMe;
+
+  PostComment copyWith({int? likeCount, bool? likedByMe}) => PostComment(
+    id: id,
+    userId: userId,
+    authorName: authorName,
+    authorAvatar: authorAvatar,
+    body: body,
+    createdAt: createdAt,
+    likeCount: likeCount ?? this.likeCount,
+    likedByMe: likedByMe ?? this.likedByMe,
+  );
+
   factory PostComment.fromJson(Map<String, dynamic> j) {
     return PostComment(
       id: j['id'] as String,
@@ -192,7 +209,48 @@ class PostComment implements CommentData {
       authorAvatar: j['author_avatar'] as String?,
       body: _str(j, 'body'),
       createdAt: _localTime(j, 'created_at'),
+      likeCount: _int(j, 'like_count'),
+      likedByMe: (j['liked_by_me'] as bool?) ?? false,
     );
+  }
+}
+
+/// A green space in "Trending green spaces this week" (get_trending_places):
+/// only totals, never who visited.
+class TrendingPlace {
+  const TrendingPlace({
+    required this.space,
+    required this.visitCount,
+    required this.visitorCount,
+    this.avgReduction,
+  });
+
+  final GreenSpace space;
+
+  /// Completed visits in the period.
+  final int visitCount;
+
+  /// Different people behind those visits.
+  final int visitorCount;
+
+  /// Average Stress Reduction Score (PSS-4 before minus after), or null
+  /// when no visit has both check-ins.
+  final double? avgReduction;
+
+  static TrendingPlace? fromJson(Map<String, dynamic> j) {
+    final place = j['place'];
+    if (place is! Map) return null;
+    try {
+      return TrendingPlace(
+        space: GreenSpace.fromJson(Map<String, dynamic>.from(place)),
+        visitCount: _int(j, 'visit_count'),
+        visitorCount: _int(j, 'visitor_count'),
+        avgReduction: (j['avg_reduction'] as num?)?.toDouble(),
+      );
+    } catch (_) {
+      // A place with a broken row is left out instead of hiding the list.
+      return null;
+    }
   }
 }
 
@@ -272,6 +330,43 @@ class PlaceComment implements CommentData {
       authorAvatar: author?['avatar_url'] as String?,
       body: _str(j, 'body'),
       createdAt: _localTime(j, 'created_at'),
+    );
+  }
+}
+
+/// One person in a post's "Liked by" list (get_post_likers).
+class PostLiker {
+  const PostLiker({
+    required this.id,
+    required this.name,
+    required this.likedAt,
+    this.avatarUrl,
+    this.following = false,
+  });
+
+  final String id;
+  final String name;
+  final String? avatarUrl;
+  final DateTime likedAt;
+
+  /// The signed-in user follows this person.
+  final bool following;
+
+  PostLiker copyWith({bool? following}) => PostLiker(
+    id: id,
+    name: name,
+    avatarUrl: avatarUrl,
+    likedAt: likedAt,
+    following: following ?? this.following,
+  );
+
+  factory PostLiker.fromJson(Map<String, dynamic> j) {
+    return PostLiker(
+      id: _str(j, 'id'),
+      name: _displayName(j['name']),
+      avatarUrl: j['avatar_url'] as String?,
+      likedAt: _localTime(j, 'liked_at'),
+      following: (j['following'] as bool?) ?? false,
     );
   }
 }

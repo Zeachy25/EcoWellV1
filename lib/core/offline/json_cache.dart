@@ -102,6 +102,9 @@ abstract final class CacheKeys {
   /// Public aggregate counts shared across accounts on this device.
   static const placeSocialCounts = 'place_social_counts';
 
+  /// "Trending green spaces this week" (totals only, same for everyone).
+  static const trendingPlaces = 'trending_places';
+
   /// The signed-in user's AI coach conversation.
   static String aiChat(String uid) => 'ai_chat:$uid';
 }
