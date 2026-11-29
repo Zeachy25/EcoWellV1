@@ -324,7 +324,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     if (pos == null || _map == null) return;
     final target = LatLng(pos.latitude, pos.longitude);
     _lastFollowed = target;
-    _map?.animateCamera(CameraUpdate.newCameraPosition(
+    await _map?.animateCamera(CameraUpdate.newCameraPosition(
       CameraPosition(target: target, zoom: 16),
     ));
   }

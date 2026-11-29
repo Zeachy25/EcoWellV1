@@ -5,11 +5,7 @@ class EcoWellLeafIcon extends StatelessWidget {
   final double size;
   final Color? color;
 
-  const EcoWellLeafIcon({
-    super.key,
-    this.size = 28,
-    this.color,
-  });
+  const EcoWellLeafIcon({super.key, this.size = 28, this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -61,55 +57,4 @@ class _LeafPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LeafPainter oldDelegate) =>
       oldDelegate.color != color;
-}
-
-class EcoWellLogo extends StatelessWidget {
-  final double size;
-  final Color textColor;
-  final Color leafColor;
-  final bool isVertical;
-
-  const EcoWellLogo({
-    super.key,
-    this.size = 24,
-    this.textColor = AppColors.forestDark,
-    this.leafColor = AppColors.mintGreen,
-    this.isVertical = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final leafWidget = EcoWellLeafIcon(size: size * 1.1, color: leafColor);
-    final textWidget = Text(
-      'EcoWell',
-      style: TextStyle(
-        fontSize: size,
-        fontWeight: FontWeight.w700,
-        fontFamily: 'serif',
-        color: textColor,
-        letterSpacing: 0.2,
-      ),
-    );
-
-    if (isVertical) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          leafWidget,
-          const SizedBox(height: 8),
-          textWidget,
-        ],
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        leafWidget,
-        const SizedBox(width: 8),
-        textWidget,
-      ],
-    );
-  }
 }

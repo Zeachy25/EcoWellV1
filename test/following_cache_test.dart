@@ -1,7 +1,6 @@
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:ecowell/core/offline/json_cache.dart';
 import 'package:ecowell/features/community/domain/community_models.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('FollowedUser cache data round-trips public profile fields', () {

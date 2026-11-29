@@ -6,7 +6,12 @@ enum ActivityRunOutcome { completed, exitedEarly }
 
 /// One part of a breathing pattern, e.g. "Breathe in" for 4 seconds.
 class BreathPhase {
-  const BreathPhase({required this.label, required this.seconds, this.to});
+  const BreathPhase({
+    required this.label,
+    required this.seconds,
+    this.to,
+    this.audio = '',
+  });
 
   final String label;
   final int seconds;
@@ -15,10 +20,15 @@ class BreathPhase {
   /// null = keep the current size (a "hold").
   final double? to;
 
+  /// Optional clip id from the database, e.g. "breath_in". When empty, the
+  /// clip is guessed from the label (see `AudioAssets.byKey`).
+  final String audio;
+
   factory BreathPhase.fromJson(Map<String, dynamic> j) => BreathPhase(
     label: (j['label'] as String?) ?? '',
     seconds: (j['seconds'] as num?)?.toInt() ?? 4,
     to: (j['to'] as num?)?.toDouble(),
+    audio: (j['audio'] as String?)?.trim() ?? '',
   );
 }
 
@@ -30,6 +40,7 @@ class ActivityStep {
     this.text = '',
     this.phases = const [],
     this.rounds = 1,
+    this.audio = '',
   });
 
   /// "breathe" or "prompt"
@@ -38,6 +49,10 @@ class ActivityStep {
   final String text;
   final List<BreathPhase> phases;
   final int rounds;
+
+  /// Optional clip id from the database, e.g. "hands_arms". When empty, the
+  /// clip is guessed from the title (see `ActivityAudio.forStep`).
+  final String audio;
 
   bool get isBreathing => kind == 'breathe';
 
@@ -50,6 +65,7 @@ class ActivityStep {
         BreathPhase.fromJson(Map<String, dynamic>.from(p as Map)),
     ],
     rounds: (j['rounds'] as num?)?.toInt() ?? 1,
+    audio: (j['audio'] as String?)?.trim() ?? '',
   );
 }
 

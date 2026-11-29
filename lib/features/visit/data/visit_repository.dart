@@ -1,8 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/pss4.dart';
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/offline/json_cache.dart';
 import '../../map/domain/green_space.dart';
@@ -21,10 +21,10 @@ class VisitRepository {
     required VisitSyncService sync,
     required ConnectivityService connectivity,
     required JsonCache cache,
-  })  : _store = store,
-        _sync = sync,
-        _connectivity = connectivity,
-        _cache = cache;
+  }) : _store = store,
+       _sync = sync,
+       _connectivity = connectivity,
+       _cache = cache;
 
   final SupabaseClient _client;
   final OfflineVisitStore _store;
@@ -51,7 +51,9 @@ class VisitRepository {
           );
         }
         await _store.abandon(queued.id);
-        await _syncQuietly(queued.copyWith(status: QueuedVisitStatus.abandoned));
+        await _syncQuietly(
+          queued.copyWith(status: QueuedVisitStatus.abandoned),
+        );
       }
     }
 
@@ -59,7 +61,7 @@ class VisitRepository {
       try {
         return await _startOnline(space);
       } catch (e) {
-        debugPrint('Start visit online failed, recording offline: $e');
+        logDebug('Start visit online failed, recording offline: $e');
       }
     }
     return _startOffline(space);
@@ -153,14 +155,17 @@ class VisitRepository {
   ) async {
     final queued = await _store.find(visitId);
     if (queued == null) {
-      final res = await _client.rpc('finish_visit', params: {
-        'p_visit_id': visitId,
-        'p_q1': answers[0],
-        'p_q2': answers[1],
-        'p_q3': answers[2],
-        'p_q4': answers[3],
-        'p_quiet_rating': quietRating,
-      });
+      final res = await _client.rpc(
+        'finish_visit',
+        params: {
+          'p_visit_id': visitId,
+          'p_q1': answers[0],
+          'p_q2': answers[1],
+          'p_q3': answers[2],
+          'p_q4': answers[3],
+          'p_quiet_rating': quietRating,
+        },
+      );
       return VisitResult.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
@@ -172,7 +177,7 @@ class VisitRepository {
         final serverResult = await _sync.syncVisit(finished);
         if (serverResult != null) return serverResult;
       } catch (e) {
-        debugPrint('Finish visit sync failed, will retry later: $e');
+        logDebug('Finish visit sync failed, will retry later: $e');
       }
     }
     return _localResult(finished, answers);
@@ -218,15 +223,18 @@ class VisitRepository {
     if (queued != null) {
       await _store.abandon(visitId);
       final updated = await _store.find(visitId);
-      await _syncQuietly(updated ?? queued.copyWith(
-        status: QueuedVisitStatus.abandoned,
-      ));
+      await _syncQuietly(
+        updated ?? queued.copyWith(status: QueuedVisitStatus.abandoned),
+      );
       return;
     }
-    await _client.from('visits').update({
-      'status': 'abandoned',
-      'exit_time': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', visitId);
+    await _client
+        .from('visits')
+        .update({
+          'status': 'abandoned',
+          'exit_time': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', visitId);
   }
 
   /// Uploads a queued visit when the network is up, but never fails the UI:
@@ -236,7 +244,7 @@ class VisitRepository {
     try {
       await _sync.syncVisit(visit);
     } catch (e) {
-      debugPrint('Queued visit sync failed, will retry later: $e');
+      logDebug('Queued visit sync failed, will retry later: $e');
     }
   }
 

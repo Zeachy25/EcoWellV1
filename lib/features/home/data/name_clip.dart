@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 
 class NameClip {
@@ -15,7 +16,6 @@ class NameClip {
 
   final SupabaseClient _client;
   final JsonCache _cache;
-  final _inflight = <String, Future<void>>{};
 
   String _first(String fullName) {
     final trimmed = fullName.trim();
@@ -41,31 +41,72 @@ class NameClip {
     return (await _file(uid)).path;
   }
 
-  Future<void> ensure(String uid, String fullName) {
+  /// Makes sure the spoken first name is saved on the phone. Returns true
+  /// when the clip is ready, false when it could not be created (the reason
+  /// is logged; the caller may retry later).
+  Future<bool> ensure(String uid, String fullName) {
     final name = _first(fullName);
-    if (name.isEmpty || uid.isEmpty) return Future.value();
+    if (name.isEmpty || uid.isEmpty) return Future.value(false);
     final key = '$uid:$name';
     return _inflight[key] ??= _ensure(uid, name).whenComplete(() {
       _inflight.remove(key);
     });
   }
 
-  Future<void> _ensure(String uid, String name) async {
+  final _inflight = <String, Future<bool>>{};
+
+  Future<bool> _ensure(String uid, String name) async {
     try {
-      if (await _isCurrent(uid, name)) return;
+      if (await _isCurrent(uid, name)) return true;
       final res = await _client.functions
           .invoke('greeting-clip', body: {'name': name})
           .timeout(const Duration(seconds: 20));
-      final data = res.data;
-      if (res.status != 200 || data is! Uint8List || data.isEmpty) return;
-      await (await _file(uid)).writeAsBytes(data, flush: true);
+      final bytes = _audioBytes(res.data);
+      if (res.status != 200 || bytes == null) {
+        logDebug(
+          'Name clip not created: HTTP ${res.status}, '
+          'response ${res.data.runtimeType}',
+        );
+        return false;
+      }
+      await (await _file(uid)).writeAsBytes(bytes, flush: true);
       await _cache.write(CacheKeys.nameClip(uid), {
         'name': name,
         'v': _version,
       });
+      return true;
+    } on FunctionException catch (e) {
+      // greeting-clip answered with an error status (see its log in Supabase).
+      logDebug('Name clip not created: HTTP ${e.status}, ${e.details}');
+      return false;
     } catch (e) {
-      debugPrint('Name clip not created: $e');
+      logDebug('Name clip not created: $e');
+      return false;
     }
+  }
+
+  /// The MP3 bytes from the function response, or null if it is not audio.
+  static Uint8List? _audioBytes(Object? data) {
+    final bytes = switch (data) {
+      final Uint8List b => b,
+      final List<int> list => Uint8List.fromList(list),
+      _ => null,
+    };
+    return bytes == null || bytes.isEmpty ? null : bytes;
+  }
+
+  /// Removes this user's name recording from the phone, so it is not left
+  /// behind on a shared phone after sign-out. The cache entry is removed by
+  /// `JsonCache.clearPersonal`.
+  Future<void> deleteFor(String uid) async {
+    if (uid.isEmpty) return;
+    try {
+      final file = await _file(uid);
+      if (await file.exists()) await file.delete();
+    } catch (e) {
+      logDebug('Could not delete the name clip: $e');
+    }
+    await cleanupLegacy(uid);
   }
 
   Future<void> cleanupLegacy(String uid) async {
@@ -77,7 +118,7 @@ class NameClip {
         if (await file.exists()) await file.delete();
       }
     } catch (e) {
-      debugPrint('Legacy greeting cleanup failed: $e');
+      logDebug('Legacy greeting cleanup failed: $e');
     }
   }
 }

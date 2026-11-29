@@ -72,6 +72,17 @@ class OfflineDatabase {
 
   /// Removes everything. Called when a different concern needs a clean slate
   /// (for example personal cache entries when the user logs out).
+  /// Removes one account's queued visits and runs from the phone (after
+  /// the account was deleted). Other accounts on a shared phone keep theirs.
+  Future<void> clearUser(String userId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in const ['offline_visits', 'offline_runs']) {
+        await txn.delete(table, where: 'user_id = ?', whereArgs: [userId]);
+      }
+    });
+  }
+
   Future<void> clearCache(Iterable<String> keys) async {
     final db = await database;
     await db.delete(

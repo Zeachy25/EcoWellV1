@@ -28,7 +28,14 @@ arrive, reflect on how they feel, and share experiences with the community.
 - **Use saved data offline:** Previously loaded places and selected app data
   remain available offline. New likes, comments, and other server updates
   require a connection; visits and runs support offline recording and later
-  synchronization.
+  synchronization. Saved stress answers, run routes and offline copies are
+  encrypted on the phone (AES-256).
+- **Reminders:** A daily reminder around your usual visit time, a "your
+  streak ends tonight" reminder and a gentle check-in after a hard day, with
+  quiet hours (Settings).
+- **Your data, your choice:** Export a PDF summary of your visits from the
+  Dashboard, turn the optional AI features on or off, and delete your
+  account and all its data from Settings.
 
 ## Tech stack
 
@@ -63,12 +70,9 @@ Before running against your own backend:
    `android/app/src/main/AndroidManifest.xml`. Restrict the key to the
    application and APIs it needs.
 3. Add your OpenRouteService API key in `lib/core/ors_config.dart`.
-4. Apply the SQL setup scripts in `supabase/` that match the features enabled
-   in your Supabase project. These scripts create or update the functions,
-   tables, and policies used by the app. In particular, green-space data,
-   visits, user profiles, community features, place likes/comments, runs, and
-   announcements each have related SQL files. Run `supabase/post_shares.sql` to
-   enable post and place sharing with in-app feed reposts.
+4. Apply the SQL setup scripts in `supabase/` in the order listed in
+   [supabase/README.md](supabase/README.md), and deploy the Edge Functions
+   (`ai`, `greeting-clip`, `delete-account`) as described there.
 5. In Supabase Authentication settings, configure the sign-in providers and
    redirect URL used by the app. The Android Google sign-in callback scheme is
    `io.supabase.ecowell://login-callback`.
@@ -120,9 +124,13 @@ flutter run -d <device-id>
 ## Run tests and analysis
 
 ```sh
-flutter test
+flutter test -j 1          # one file at a time; parallel loading can stall
 flutter analyze
+deno test supabase/functions   # Edge Function input checks
 ```
+
+Before merging a change, also run the phone checklist in
+[docs/smoke-test.md](docs/smoke-test.md).
 
 ## Build an Android APK
 

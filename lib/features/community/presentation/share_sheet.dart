@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
@@ -161,7 +162,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
       await widget.onShareToFeed(_caption.text.trim());
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      debugPrint('Share to feed failed: $e');
+      logDebug('Share to feed failed: $e');
       if (mounted) {
         setState(() {
           _error = 'Could not share to your feed. Please try again.';
@@ -186,7 +187,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
         ),
       );
     } catch (e) {
-      debugPrint('External share failed: $e');
+      logDebug('External share failed: $e');
       if (mounted) {
         setState(() => _error = 'Could not open the share sheet.');
       }

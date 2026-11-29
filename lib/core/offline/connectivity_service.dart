@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../logger.dart';
 
 /// Answers one question: does the phone currently have a network?
 ///
@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// try the network call and fall back to the cache when it fails.
 class ConnectivityService {
   ConnectivityService([Connectivity? connectivity])
-      : _connectivity = connectivity ?? Connectivity();
+    : _connectivity = connectivity ?? Connectivity();
 
   final Connectivity _connectivity;
   final _controller = StreamController<bool>.broadcast();
@@ -28,15 +28,20 @@ class ConnectivityService {
   /// Starts listening. Safe to call once, from the provider.
   Future<void> start() async {
     await refresh();
-    _connectivity.onConnectivityChanged.listen(
+    if (_closed) return;
+    _sub ??= _connectivity.onConnectivityChanged.listen(
       (_) => refresh(),
-      onError: (Object e) => debugPrint('Connectivity error: $e'),
+      onError: (Object e) => logDebug('Connectivity error: $e'),
     );
   }
+
+  StreamSubscription<List<ConnectivityResult>>? _sub;
+  bool _closed = false;
 
   /// Re-checks the network now. Returns the new state.
   Future<bool> refresh() async {
     final online = await _hasNetwork();
+    if (_closed) return online;
     if (online != _online) {
       _online = online;
       _controller.add(online);
@@ -48,12 +53,17 @@ class ConnectivityService {
     try {
       final results = await _connectivity.checkConnectivity();
       return results.any((r) => r != ConnectivityResult.none);
-    } catch (_) {
+    } catch (e) {
+      // Keep the last known state rather than guessing.
+      logDebug('Connectivity check failed: $e');
       return _online;
     }
   }
 
   void dispose() {
+    _closed = true;
+    _sub?.cancel();
+    _sub = null;
     _controller.close();
   }
 }

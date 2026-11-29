@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
+import '../../geofence/data/geofence_providers.dart';
 import '../domain/run_models.dart';
 import 'run_repository.dart';
 
@@ -21,11 +23,18 @@ class RunRecorder {
   RunRecorder({
     required Future<void> Function(RunRecord record) onCheckpoint,
     required Future<void> Function(String id) onDiscarded,
-  })  : _onCheckpoint = onCheckpoint,
-        _onDiscarded = onDiscarded;
+    void Function(bool tracking)? onTrackingChanged,
+  }) : _onCheckpoint = onCheckpoint,
+       _onDiscarded = onDiscarded,
+       _onTrackingChanged = onTrackingChanged;
 
   final Future<void> Function(RunRecord record) _onCheckpoint;
   final Future<void> Function(String id) _onDiscarded;
+
+  /// Called with true just before GPS tracking starts and false when it
+  /// stops, so the geofence can keep the shared position stream precise.
+  final void Function(bool tracking)? _onTrackingChanged;
+  bool _tracking = false;
 
   /// Ignore GPS readings worse than this (metres).
   static const maxAccuracy = 30.0;
@@ -36,6 +45,18 @@ class RunRecorder {
 
   /// A fix counts as "moving" for this long after it showed movement.
   static const movingGrace = Duration(seconds: 12);
+
+  /// Fastest believable speed for a walk or run (12 m/s = 43 km/h, above a
+  /// sprinter). A fix that would need more is a GPS jump and is ignored.
+  static const maxSpeedMps = 12.0;
+
+  /// True when going [meters] in [elapsed] is possible on foot. A fix at
+  /// the same time as (or before) the previous one is never plausible.
+  static bool isPlausibleStep(double meters, Duration elapsed) {
+    final seconds = elapsed.inMilliseconds / 1000;
+    if (seconds <= 0) return false;
+    return meters / seconds <= maxSpeedMps;
+  }
 
   final ValueNotifier<RunState> state = ValueNotifier<RunState>(
     const RunState(),
@@ -171,29 +192,37 @@ class RunRecorder {
   // ---- GPS ---------------------------------------------------------------
 
   void _listen() {
-    _sub = Geolocator.getPositionStream(
-      locationSettings: AndroidSettings(
-        accuracy: LocationAccuracy.best,
-        distanceFilter: 0,
-        intervalDuration: const Duration(seconds: 5),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Quick Run in progress',
-          notificationText: 'Recording your walk or run. Keep EcoWell '
-              'open or minimize it — the run keeps going.',
-          enableWakeLock: true,
-        ),
-      ),
-    ).listen(
-      _onPosition,
-      onError: (Object e) => debugPrint('Run recorder position error: $e'),
-    );
+    if (!_tracking) {
+      _tracking = true;
+      _onTrackingChanged?.call(true);
+    }
+    _sub =
+        Geolocator.getPositionStream(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.best,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 5),
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'Quick Run in progress',
+              notificationText:
+                  'Recording your walk or run. Keep EcoWell '
+                  'open or minimize it — the run keeps going.',
+              enableWakeLock: true,
+            ),
+          ),
+        ).listen(
+          _onPosition,
+          onError: (Object e) => logDebug('Run recorder position error: $e'),
+        );
     _startTimers();
   }
 
   void _startTimers() {
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
-    _checkpointTimer ??=
-        Timer.periodic(const Duration(seconds: 30), (_) => _checkpointNow());
+    _checkpointTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkpointNow(),
+    );
   }
 
   void _onPosition(Position p) {
@@ -221,6 +250,11 @@ class RunRecorder {
       );
       if (moved < minPointDistance) {
         _noteMovement(p, moved);
+        return;
+      }
+      if (!isPlausibleStep(moved, time.difference(last.time))) {
+        // A false position: add no distance and do not move the map dot.
+        logDebug('Run recorder: ignored a GPS jump of ${moved.round()} m');
         return;
       }
     }
@@ -254,7 +288,8 @@ class RunRecorder {
     final s = state.value;
     if (s.phase != RunPhase.recording) return;
     final now = DateTime.now();
-    final moving = _lastMovementAt != null &&
+    final moving =
+        _lastMovementAt != null &&
         now.difference(_lastMovementAt!) < movingGrace;
     state.value = _copyWith(
       s,
@@ -267,21 +302,27 @@ class RunRecorder {
     final s = state.value;
     final id = _activeId;
     if (id == null || !s.isTracking || s.startedAt == null) return;
-    await _onCheckpoint(RunRecord(
-      id: id,
-      userId: '',
-      type: s.type,
-      startedAt: s.startedAt!,
-      endedAt: DateTime.now(),
-      distanceMeters: s.distanceMeters,
-      durationSeconds: s.elapsedSeconds,
-      path: List<RunPoint>.of(_points),
-    ));
+    await _onCheckpoint(
+      RunRecord(
+        id: id,
+        userId: '',
+        type: s.type,
+        startedAt: s.startedAt!,
+        endedAt: DateTime.now(),
+        distanceMeters: s.distanceMeters,
+        durationSeconds: s.elapsedSeconds,
+        path: List<RunPoint>.of(_points),
+      ),
+    );
   }
 
   void _teardown() {
     _sub?.cancel();
     _sub = null;
+    if (_tracking) {
+      _tracking = false;
+      _onTrackingChanged?.call(false);
+    }
     _ticker?.cancel();
     _ticker = null;
     _checkpointTimer?.cancel();
@@ -295,7 +336,8 @@ class RunRecorder {
     _activeId = null;
   }
 
-  RunState _copyWith(RunState s, {
+  RunState _copyWith(
+    RunState s, {
     int? elapsedSeconds,
     int? movingSeconds,
     double? distanceMeters,
@@ -320,6 +362,10 @@ final runRecorderProvider = Provider<RunRecorder>((ref) {
   final recorder = RunRecorder(
     onCheckpoint: (record) => repo.saveCheckpoint(record),
     onDiscarded: (id) => repo.discardCheckpoint(id),
+    onTrackingChanged: (tracking) {
+      final geofence = ref.read(geofenceServiceProvider);
+      tracking ? geofence.holdPrecise() : geofence.releasePrecise();
+    },
   );
   ref.onDispose(recorder.dispose);
   return recorder;

@@ -1,0 +1,168 @@
+# flutter test
+# Branch chore/baseline, commit 7bf7b9f, 2026-11-28
+# Flutter 3.41.2 • channel stable • https://github.com/flutter/flutter.git
+
+00:00 +0: loading d:/EcoWell/test/activity_audio_test.dart
+test/activity_audio_test.dart:23:21: Error: Member not found: 'faceChest'.
+        AudioAssets.faceChest,
+                    ^^^^^^^^^
+test/activity_audio_test.dart:29:21: Error: Member not found: 'feetLegs'.
+        AudioAssets.feetLegs,
+                    ^^^^^^^^
+test/activity_audio_test.dart:42:21: Error: Member not found: 'hearing'.
+        AudioAssets.hearing,
+                    ^^^^^^^
+00:00 +0 -1: loading d:/EcoWell/test/activity_audio_test.dart [E]
+  Failed to load "d:/EcoWell/test/activity_audio_test.dart":
+  Compilation failed for testPath=d:/EcoWell/test/activity_audio_test.dart: test/activity_audio_test.dart:23:21: Error: Member not found: 'faceChest'.
+          AudioAssets.faceChest,
+                      ^^^^^^^^^
+  test/activity_audio_test.dart:29:21: Error: Member not found: 'feetLegs'.
+          AudioAssets.feetLegs,
+                      ^^^^^^^^
+  test/activity_audio_test.dart:42:21: Error: Member not found: 'hearing'.
+          AudioAssets.hearing,
+                      ^^^^^^^
+  .
+  Error: The Dart compiler exited unexpectedly.
+  package:flutter_tools/src/base/common.dart 34:3  throwToolExit
+  package:flutter_tools/src/compile.dart 939:11    DefaultResidentCompiler._compile.<fn>
+  dart:async/zone_root.dart 48:47                  _rootRunUnary
+  dart:async/zone.dart 733:19                      _CustomZone.runUnary
+  dart:async/future_impl.dart 948:45               Future._propagateToListeners.handleValueCallback
+  dart:async/future_impl.dart 977:13               Future._propagateToListeners
+  dart:async/future_impl.dart 862:9                Future._propagateToListeners
+  dart:async/future_impl.dart 720:5                Future._completeWithValue
+  dart:async/future_impl.dart 804:7                Future._asyncCompleteWithValue.<fn>
+  dart:async/zone_root.dart 35:13                  _rootRun
+  dart:async/zone.dart 726:19                      _CustomZone.run
+  dart:async/zone.dart 625:7                       _CustomZone.runGuarded
+  dart:async/zone.dart 666:23                      _CustomZone.bindCallbackGuarded.<fn>
+  dart:async/schedule_microtask.dart 40:35         _microtaskLoop
+  dart:async/schedule_microtask.dart 49:5          _startMicrotaskLoop
+  dart:isolate-patch/isolate_patch.dart 127:13     _runPendingImmediateCallback
+  dart:isolate-patch/isolate_patch.dart 194:5      _RawReceivePort._handleMessage
+  
+00:00 +0 -1: d:/EcoWell/test/ai_message_test.dart: local messages round-trip through JSON as local rows
+00:00 +1 -1: d:/EcoWell/test/ai_message_test.dart: fallback messages retain their local suggestion marker in cache
+00:00 +2 -1: d:/EcoWell/test/ai_message_test.dart: server rows parse user and assistant roles with UTC timestamps
+00:00 +3 -1: d:/EcoWell/test/ai_message_test.dart: missing fields fall back to safe defaults
+00:00 +4 -1: d:/EcoWell/test/ai_message_test.dart: unknown or missing action values are ignored
+00:00 +5 -1: d:/EcoWell/test/ai_message_test.dart: AiException only allows fallback for recoverable codes
+00:00 +6 -1: d:/EcoWell/test/ai_safety_test.dart: crisis detection matches English and Filipino crisis phrases
+00:00 +7 -1: d:/EcoWell/test/ai_safety_test.dart: crisis detection does not flag ordinary distress
+00:00 +8 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies suggests breathing for stress keywords
+00:00 +9 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies activity follow-ups offers varied follow-ups for each exercise outcome
+00:00 +10 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies activity follow-ups completed and early-exit follow-ups have distinct wording
+00:00 +11 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies suggests grounding for low mood keywords
+00:00 +12 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies suggests a green space for nature keywords
+00:00 +13 -1: d:/EcoWell/test/ai_safety_test.dart: local fallback replies always offers a small reset
+00:00 +14 -1: d:/EcoWell/test/ai_safety_test.dart: crisis resources include national and emergency numbers
+00:00 +15 -1: d:/EcoWell/test/announcement_release_test.dart: AnnouncementItem version comparison detects a newer GitHub release tag
+00:01 +16 -1: d:/EcoWell/test/announcement_release_test.dart: AnnouncementItem version comparison does not prompt for the installed version or an older release
+00:01 +17 -1: d:/EcoWell/test/announcement_release_test.dart: AnnouncementItem version comparison ignores malformed tags
+00:01 +18 -1: d:/EcoWell/test/announcement_release_test.dart: parses GitHub notes and APK asset
+00:01 +19 -1: d:/EcoWell/test/announcement_release_test.dart: clears shared read IDs and stores reads in the local account scope
+00:01 +20 -1: d:/EcoWell/test/announcement_release_test.dart: clears shared read IDs and stores reads in the local account scope
+00:01 +21 -1: d:/EcoWell/test/announcement_release_test.dart: clears shared read IDs and stores reads in the local account scope
+00:01 +22 -1: d:/EcoWell/test/community_share_test.dart: FeedPost sharing parses an available shared post
+00:01 +23 -1: d:/EcoWell/test/community_share_test.dart: FeedPost sharing marks a share unavailable when the original is missing
+00:01 +24 -1: d:/EcoWell/test/community_share_test.dart: FeedPost sharing parses an available shared place
+00:01 +25 -1: d:/EcoWell/test/community_share_test.dart: FeedPost sharing marks a place share unavailable when the place is missing
+00:01 +26 -1: d:/EcoWell/test/community_share_test.dart: FeedPost sharing copyWith keeps share fields
+00:01 +27 -1: d:/EcoWell/test/community_share_test.dart: share text post text is the place title plus the public link
+00:01 +28 -1: d:/EcoWell/test/community_share_test.dart: share text post text falls back when the place name is empty
+00:01 +29 -1: d:/EcoWell/test/community_share_test.dart: share text place text includes score, photo, and map link
+00:02 +30 -1: d:/EcoWell/test/dashboard_models_test.dart: DashboardData a brand-new user gets zeros, not an error
+00:02 +31 -1: d:/EcoWell/test/dashboard_models_test.dart: DashboardData missing keys fall back to zero as well
+00:02 +32 -1: d:/EcoWell/test/dashboard_models_test.dart: DashboardData reads finished visits
+00:02 +33 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +34 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +35 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +36 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +37 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +38 -1: d:/EcoWell/test/dashboard_streak_test.dart: streak card shows the current week with today's exact date
+00:03 +39 -1: d:/EcoWell/test/navigation_route_test.dart: snapToRoute projects a GPS point onto the nearest segment
+00:03 +40 -1: d:/EcoWell/test/navigation_route_test.dart: computeProgress keeps the current step and measures to its own waypoint
+00:03 +41 -1: d:/EcoWell/test/navigation_route_test.dart: OrsRoutingService route selection prefers fewer turns when distances are close
+00:04 +42 -1: d:/EcoWell/test/offline_models_test.dart: PSS-4 scoring items 2 and 3 are reverse-scored
+00:04 +43 -1: d:/EcoWell/test/offline_models_test.dart: WeatherData cache survives a save and reload
+00:04 +44 -1: d:/EcoWell/test/offline_models_test.dart: GreenSpace reads a GeoJSON boundary as [lng, lat] pairs
+00:04 +45 -1: d:/EcoWell/test/offline_models_test.dart: QueuedVisit copyWith keeps the phone id, place and answers already saved
+00:04 +46 -1: d:/EcoWell/test/place_comment_test.dart: PlaceComment reads public author name and avatar
+00:04 +47 -1: d:/EcoWell/test/place_comment_test.dart: PlaceComment keeps a fallback when public author is unavailable
+00:05 +48 -1: d:/EcoWell/test/place_social_cache_test.dart: PlaceSocial cache data preserves counts and current-user like state
+00:05 +49 -1: d:/EcoWell/test/run_models_test.dart: paceSecondsPerKm turns distance and time into seconds per kilometre
+00:05 +50 -1: d:/EcoWell/test/run_models_test.dart: paceSecondsPerKm is null until there is real movement
+00:05 +51 -1: d:/EcoWell/test/run_models_test.dart: newRunId looks like a UUID v4 (Supabase accepts it as the primary key)
+00:05 +52 -1: d:/EcoWell/test/run_models_test.dart: RunPoint survives the [lat, lng, epochSeconds] round trip
+00:05 +53 -1: d:/EcoWell/test/run_models_test.dart: RunRecord storage computes average pace from the stored numbers
+00:05 +54 -1: d:/EcoWell/test/run_models_test.dart: RunRecord storage round-trips through the local SQLite row shape
+00:05 +55 -1: d:/EcoWell/test/run_models_test.dart: RunRecord storage rejects an active checkpoint row but keeps finished ones
+00:05 +56 -1: d:/EcoWell/test/run_models_test.dart: RunRecord storage toInsertJson sends the client id, pace and polyline
+00:05 +57 -1: d:/EcoWell/test/run_models_test.dart: RunState is only tracking while recording or paused
+00:05 +58 -1: d:/EcoWell/test/run_models_test.dart: run formatters formatPace renders minutes and seconds
+00:05 +59 -1: d:/EcoWell/test/run_models_test.dart: run formatters formatTimer grows into hours
+00:05 +60 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +61 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +62 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +63 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +64 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +65 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +66 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+00:06 +67 -1: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: exactly one matching candidate
+  Actual: _TextWidgetFinder:<Found 0 widgets with text "DAY": []>
+   Which: means none were found but one was expected
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///d:/EcoWell/test/streak_popup_test.dart:34:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1682:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///d:/EcoWell/test/streak_popup_test.dart line 34
+The test description was:
+  shows the streak count and day unit
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:07 +67 -2: d:/EcoWell/test/streak_popup_test.dart: shows the streak count and day unit [E]
+  Test failed. See exception logs above.
+  The test description was: shows the streak count and day unit
+  
+00:07 +67 -2: d:/EcoWell/test/streak_popup_test.dart: a full week switches the unit to WEEK
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: exactly one matching candidate
+  Actual: _TextWidgetFinder:<Found 0 widgets with text "7": []>
+   Which: means none were found but one was expected
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///d:/EcoWell/test/streak_popup_test.dart:44:5)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1682:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///d:/EcoWell/test/streak_popup_test.dart line 44
+The test description was:
+  a full week switches the unit to WEEK
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:07 +67 -3: d:/EcoWell/test/widget_test.dart: offline strip explains that saved content is shown
+00:07 +67 -3: d:/EcoWell/test/streak_popup_test.dart: a full week switches the unit to WEEK [E]
+  Test failed. See exception logs above.
+  The test description was: a full week switches the unit to WEEK
+  
+00:07 +68 -3: d:/EcoWell/test/widget_test.dart: visit result says it will sync when back online
+00:08 +69 -3: Some tests failed.
+exit code: 1

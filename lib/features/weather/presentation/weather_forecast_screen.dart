@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/region.dart';
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
@@ -48,7 +49,7 @@ class WeatherForecastScreen extends ConsumerWidget {
         child: forecast.when(
           loading: () => const WeatherSkeleton(),
           error: (error, stackTrace) {
-            debugPrint('Weather forecast error: $error');
+            logDebug('Weather forecast error: $error');
             return _ForecastError(
               onRetry: () => ref.invalidate(weatherForecastProvider),
             );
@@ -386,7 +387,7 @@ class _NearbyPlaces extends StatelessWidget {
         ),
       ),
       error: (error, stackTrace) {
-        debugPrint('Nearby weather places error: $error');
+        logDebug('Nearby weather places error: $error');
         return const _EmptyForecast(
           message: 'Nearby green spaces are unavailable right now.',
         );

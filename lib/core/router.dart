@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/activities/domain/activity_models.dart';
 import '../features/activities/presentation/activity_list_screen.dart';
 import '../features/activities/presentation/activity_runner_screen.dart';
+import '../features/ai/presentation/ai_chat_screen.dart';
 import '../features/auth/presentation/complete_profile_screen.dart';
 import '../features/auth/presentation/forgot_password_screen.dart';
 import '../features/auth/presentation/legal_screen.dart';
@@ -16,7 +18,6 @@ import '../features/auth/presentation/reset_code_screen.dart';
 import '../features/auth/presentation/reset_password_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verify_email_screen.dart';
-import '../features/ai/presentation/ai_chat_screen.dart';
 import '../features/community/presentation/create_post_screen.dart';
 import '../features/community/presentation/post_detail_screen.dart';
 import '../features/community/presentation/user_profile_screen.dart';
@@ -26,6 +27,7 @@ import '../features/navigation/presentation/navigation_screen.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/runs/presentation/record_run_screen.dart';
 import '../features/runs/presentation/run_history_screen.dart';
+import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/presentation/main_shell.dart';
 import '../features/visit/presentation/visit_flow_screen.dart';
 import '../features/weather/presentation/weather_forecast_screen.dart';
@@ -36,14 +38,43 @@ import 'deep_links.dart';
 /// Re-runs the router redirect whenever the login state changes.
 /// Also notices the "password recovery" event (reset link opened).
 class GoRouterRefreshStream extends ChangeNotifier {
-  GoRouterRefreshStream(Stream<AuthState> stream) {
+  GoRouterRefreshStream(Stream<AuthState> stream, this._ref) {
     _sub = stream.listen((data) {
       if (data.event == AuthChangeEvent.passwordRecovery) {
-        passwordRecoveryActive = true;
+        _ref.read(passwordRecoveryProvider.notifier).start();
       }
+      // Decide before notifying: the refresh may move the router to /home.
+      final openLink =
+          data.event == AuthChangeEvent.signedIn && _onSignInPageWithLink();
       notifyListeners();
+      if (openLink) {
+        final route = _ref.read(pendingDeepLinkProvider.notifier).consume();
+        if (route != null) router?.go(route);
+      }
     });
   }
+
+  final Ref _ref;
+
+  /// Set right after the router is created (it needs this object first).
+  GoRouter? router;
+
+  /// A shared post opened while signed out is kept in
+  /// [pendingDeepLinkProvider] until the user logs in on one of the sign-in
+  /// pages; then it opens. At app start the splash screen opens it instead
+  /// (it reads the link itself), and the reset-password flow is never
+  /// interrupted.
+  bool _onSignInPageWithLink() {
+    final r = router;
+    if (r == null ||
+        _ref.read(passwordRecoveryProvider) ||
+        _ref.read(pendingDeepLinkProvider) == null) {
+      return false;
+    }
+    final here = r.routerDelegate.currentConfiguration.uri.path;
+    return here != '/reset-code' && _signedOutOnlyPages.contains(here);
+  }
+
   late final StreamSubscription<AuthState> _sub;
 
   @override
@@ -63,45 +94,67 @@ const _signedOutOnlyPages = {
   '/reset-code',
 };
 
-final GoRouter appRouter = GoRouter(
+/// Where the router sends the user instead of [location], or null to stay.
+/// [extra] is the object a screen was opened with.
+@visibleForTesting
+String? redirectFor({
+  required String location,
+  required Object? extra,
+  required bool loggedIn,
+  required bool passwordRecovery,
+}) {
+  final loc = location;
+
+  // Reset-password flow takes priority over everything.
+  if (passwordRecovery) {
+    return loc == '/reset-password' ? null : '/reset-password';
+  }
+
+  if (loc == '/splash' || loc == '/legal') return null;
+
+  final signedOutOnly = _signedOutOnlyPages.contains(loc);
+
+  if (!loggedIn && !signedOutOnly) return '/login';
+  // A pending shared-post link is opened by GoRouterRefreshStream right
+  // after sign-in; the redirect itself only decides, it changes nothing.
+  if (loggedIn && signedOutOnly) return '/home';
+
+  // The code screens need the email address passed in.
+  if ((loc == '/verify-email' || loc == '/reset-code') && extra is! String) {
+    return '/login';
+  }
+
+  // The visit and directions screens need a place; without one, go home.
+  // (/location/:id loads its place by id, so it needs no guard.)
+  if ((loc == '/visit' || loc == '/navigate') && extra is! GreenSpace) {
+    return '/home';
+  }
+  if (loc == '/activity' && extra is! Activity) return '/home';
+  return null;
+}
+
+/// The app's single router. Read it with `ref.read(routerProvider)`; it is
+/// created once per ProviderContainer and lives as long as the app.
+final routerProvider = Provider<GoRouter>((ref) {
+  final refresh = GoRouterRefreshStream(supabase.auth.onAuthStateChange, ref);
+  final router = _buildRouter(ref, refresh);
+  refresh.router = router;
+  ref.onDispose(() {
+    router.dispose();
+    refresh.dispose();
+  });
+  return router;
+});
+
+GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
   initialLocation: '/splash',
-  refreshListenable: GoRouterRefreshStream(supabase.auth.onAuthStateChange),
-  redirect: (context, state) {
-    final loc = state.matchedLocation;
-
-    // Reset-password flow takes priority over everything.
-    if (passwordRecoveryActive) {
-      return loc == '/reset-password' ? null : '/reset-password';
-    }
-
-    if (loc == '/splash' || loc == '/legal') return null;
-
-    final loggedIn = supabase.auth.currentSession != null;
-    final signedOutOnly = _signedOutOnlyPages.contains(loc);
-
-    if (!loggedIn && !signedOutOnly) return '/login';
-    if (loggedIn) {
-      final pending = consumePendingDeepLink();
-      if (pending != null) return pending;
-    }
-    if (loggedIn && signedOutOnly) return '/home';
-
-    // The code screens need the email address passed in.
-    if ((loc == '/verify-email' || loc == '/reset-code') &&
-        state.extra is! String) {
-      return '/login';
-    }
-
-    // The visit and directions screens need a place; without one, go home.
-    if ((loc == '/visit' ||
-            loc == '/navigate' ||
-            loc.startsWith('/location/')) &&
-        state.extra is! GreenSpace) {
-      return '/home';
-    }
-    if (loc == '/activity' && state.extra is! Activity) return '/home';
-    return null;
-  },
+  refreshListenable: refresh,
+  redirect: (context, state) => redirectFor(
+    location: state.matchedLocation,
+    extra: state.extra,
+    loggedIn: supabase.auth.currentSession != null,
+    passwordRecovery: ref.read(passwordRecoveryProvider),
+  ),
   routes: [
     GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
     GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
@@ -124,6 +177,7 @@ final GoRouter appRouter = GoRouter(
       builder: (_, _) => const ResetPasswordScreen(),
     ),
     GoRoute(path: '/legal', builder: (_, _) => const LegalScreen()),
+    GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     GoRoute(
       path: '/complete-profile',
       builder: (_, state) =>
@@ -135,8 +189,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(path: '/weather', builder: (_, _) => const WeatherForecastScreen()),
     GoRoute(
       path: '/location/:id',
-      builder: (_, state) =>
-          LocationDetailScreen(space: state.extra! as GreenSpace),
+      builder: (_, state) => switch (state.extra) {
+        final GreenSpace space => LocationDetailScreen(space: space),
+        _ => LocationByIdScreen(placeId: state.pathParameters['id'] ?? ''),
+      },
     ),
     GoRoute(path: '/post/new', builder: (_, _) => const CreatePostScreen()),
     GoRoute(

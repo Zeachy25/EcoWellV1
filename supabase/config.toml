@@ -424,6 +424,9 @@ enabled = true
 [functions.ai]
 verify_jwt = true
 
+[functions.delete-account]
+verify_jwt = true
+
 [functions.greeting-clip]
 enabled = true
 verify_jwt = false

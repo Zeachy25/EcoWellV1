@@ -1,5 +1,5 @@
-import 'package:flutter_test/flutter_test.dart';
 import 'package:ecowell/features/ai/domain/ai_message.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('local messages round-trip through JSON as local rows', () {

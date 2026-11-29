@@ -4,27 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
-import '../../auth/data/auth_repository.dart';
+import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../data/community_repository.dart';
 import '../data/user_profile_repository.dart';
 import '../domain/community_models.dart';
 import '../domain/user_profile.dart';
-import 'comments_sheet.dart';
 import 'edit_profile_sheet.dart';
 import 'home_widgets.dart';
+import 'post_actions.dart';
 import 'post_card.dart';
-import 'share_sheet.dart';
 import 'user_avatar.dart';
+
+part 'user_profile_widgets.dart';
 
 /// A Facebook-style profile of any EcoWell user: cover photo, profile
 /// picture, name, follower/following counts, "Joined" date, bio, photos
 /// grid, then the posts they shared. Your own profile additionally offers
-/// Edit profile and Log out.
+/// Edit profile and Need help now.
 class UserProfileScreen extends ConsumerStatefulWidget {
   const UserProfileScreen({
     super.key,
@@ -43,7 +45,8 @@ class UserProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<UserProfileScreen> createState() => _UserProfileScreenState();
 }
 
-class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
+class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
+    with PostActions<UserProfileScreen> {
   List<FeedPost> _posts = [];
   bool _postsLoading = true;
   bool _postsFailed = false;
@@ -73,7 +76,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
         _postsLoading = false;
       });
     } catch (e) {
-      debugPrint('User posts error: $e');
+      logDebug('User posts error: $e');
       if (!mounted) return;
       setState(() {
         _postsLoading = false;
@@ -87,146 +90,35 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
     await _loadPosts();
   }
 
-  void _replace(FeedPost post) {
-    if (!mounted) return;
-    setState(() {
-      _posts = [for (final p in _posts) p.id == post.id ? post : p];
-    });
-  }
+  // ---- post actions (see PostActions) ------------------------------------
 
-  FeedPost? _find(String id) {
+  @override
+  FeedPost? postById(String id) {
     for (final p in _posts) {
       if (p.id == id) return p;
     }
     return null;
   }
 
-  void _message(String text) {
+  @override
+  void replacePost(FeedPost post) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    setState(() {
+      _posts = [for (final p in _posts) p.id == post.id ? post : p];
+    });
   }
+
+  @override
+  void removePost(FeedPost post) {
+    setState(() => _posts = _posts.where((p) => p.id != post.id).toList());
+  }
+
+  @override
+  void onPostShared() => _loadPosts();
 
   void _openProfile(String userId) {
     if (userId == widget.userId) return;
     context.push('/u/$userId');
-  }
-
-  Future<void> _toggleLike(FeedPost post) async {
-    final liked = !post.likedByMe;
-    _replace(
-      post.copyWith(
-        likedByMe: liked,
-        likeCount: post.likeCount + (liked ? 1 : -1),
-      ),
-    );
-    try {
-      await _repo.setLike(post.id, liked);
-    } catch (e) {
-      debugPrint('Like error: $e');
-      final current = _find(post.id);
-      if (current != null) {
-        _replace(
-          current.copyWith(
-            likedByMe: !liked,
-            likeCount: current.likeCount + (liked ? -1 : 1),
-          ),
-        );
-      }
-      _message('Could not update your like.');
-    }
-  }
-
-  void _openComments(FeedPost post) {
-    showCommentsSheet(
-      context,
-      post: post,
-      onCountChanged: (n) {
-        final current = _find(post.id);
-        if (current != null) _replace(current.copyWith(commentCount: n));
-      },
-    );
-  }
-
-  Future<void> _share(FeedPost post) async {
-    await openShareForPost(
-      context,
-      post: post,
-      repo: _repo,
-      onShared: () {
-        _message('Shared to your feed.');
-        _loadPosts();
-      },
-    );
-  }
-
-  void _onMenu(FeedPost post, PostMenuAction action) {
-    if (action == PostMenuAction.delete) {
-      // Only ever offered on your own posts.
-      showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Delete this post?'),
-          content: const Text('This cannot be undone.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        ),
-      ).then((ok) async {
-        if (ok != true) return;
-        try {
-          await _repo.deletePost(post);
-          if (!mounted) return;
-          setState(
-            () => _posts = _posts.where((p) => p.id != post.id).toList(),
-          );
-        } catch (e) {
-          debugPrint('Delete post error: $e');
-          _message('Could not delete the post.');
-        }
-      });
-    } else {
-      showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Why are you reporting this post?',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              for (final r in const [
-                'Inappropriate content',
-                'Spam',
-                'Privacy concern',
-                'Something else',
-              ])
-                ListTile(title: Text(r), onTap: () => Navigator.pop(ctx, r)),
-            ],
-          ),
-        ),
-      ).then((reason) async {
-        if (reason == null) return;
-        try {
-          await _repo.reportPost(post.id, reason);
-          _message('Thanks for letting us know. We will review it.');
-        } catch (e) {
-          debugPrint('Report error: $e');
-          _message('You already reported this post, or it could not be sent.');
-        }
-      });
-    }
   }
 
   Future<void> _toggleFollow(UserProfile p) async {
@@ -242,10 +134,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
       // The refreshed header becomes the source of truth again.
       ref.invalidate(userProfileProvider(p.id));
     } catch (e) {
-      debugPrint('Follow error: $e');
+      logDebug('Follow error: $e');
       if (!mounted) return;
       setState(() => _followOverride = null);
-      _message('Could not update. Please try again.');
+      postMessage('Could not update. Please try again.');
     }
   }
 
@@ -254,27 +146,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
     if (saved == true) {
       ref.invalidate(userProfileProvider(p.id));
     }
-  }
-
-  Future<void> _confirmLogout() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('You will need to sign in again to use EcoWell.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) ref.read(authRepositoryProvider).signOut();
   }
 
   @override
@@ -493,7 +364,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
             tooltip: 'Account',
             onSelected: (value) {
               if (value == 'edit') _editProfile(profile);
-              if (value == 'logout') _confirmLogout();
+              if (value == 'help') showCrisisContactsSheet(context);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(
@@ -507,12 +378,12 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                 ),
               ),
               PopupMenuItem(
-                value: 'logout',
+                value: 'help',
                 child: Row(
                   children: [
-                    Icon(Icons.logout, size: 20),
+                    Icon(Icons.support_agent, size: 20),
                     SizedBox(width: 10),
-                    Text('Log out'),
+                    Text('Need help now'),
                   ],
                 ),
               ),
@@ -808,114 +679,14 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
           key: ValueKey(post.id),
           post: post,
           isMine: post.author.id == _repo.currentUserId,
-          onLike: () => _toggleLike(post),
-          onComments: () => _openComments(post),
-          onShare: () => _share(post),
-          onMenu: (a) => _onMenu(post, a),
+          onLike: () => toggleLike(post),
+          onComments: () => openComments(post),
+          onShare: () => sharePost(post),
+          onMenu: (a) => onPostMenu(post, a),
           onAuthorTap: _openProfile,
           onPlaceTap: (space) =>
               context.push<void>('/location/${space.id}', extra: space),
         ),
     ];
-  }
-}
-
-/// Full-screen state used when the profile id is unknown.
-class _ProfileMessage extends StatelessWidget {
-  const _ProfileMessage({
-    required this.icon,
-    required this.text,
-    this.buttonLabel,
-    this.onPressed,
-  });
-
-  final IconData icon;
-  final String text;
-  final String? buttonLabel;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 64, color: AppColors.mintGreen),
-            const SizedBox(height: 16),
-            Text(text, textAlign: TextAlign.center),
-            if (buttonLabel != null) ...[
-              const SizedBox(height: 8),
-              TextButton(onPressed: onPressed, child: Text(buttonLabel!)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RoundCameraButton extends StatelessWidget {
-  const _RoundCameraButton({required this.size, required this.onTap});
-
-  final double size;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      shape: const CircleBorder(),
-      elevation: 2,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: const Icon(
-            Icons.camera_alt_outlined,
-            size: 20,
-            color: AppColors.forestMid,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown on a profile while offline: what is listed is the last copy that
-/// was saved on the phone.
-class _OfflineProfileNote extends StatelessWidget {
-  const _OfflineProfileNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: EdgeInsets.symmetric(
-        horizontal: Responsive.horizontalPadding(context),
-      ),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.orangeLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.streakOrange.withValues(alpha: 0.4),
-        ),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.cloud_off, size: 18, color: AppColors.streakOrange),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'You are offline. Showing the last saved info.',
-              style: TextStyle(fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

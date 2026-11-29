@@ -7,6 +7,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/consent_checkbox_field.dart';
 import '../data/auth_repository.dart';
+import 'widgets/auth_form_widgets.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -26,6 +27,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _loading = false;
   bool _obscure = true;
 
+  /// Optional Consent B: unticked unless the user chooses it.
+  bool _aiConsent = false;
+
   @override
   void dispose() {
     _name.dispose();
@@ -37,18 +41,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Future<void> _pickBirthdate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _birthdate ?? DateTime(now.year - 25, now.month, now.day),
-      firstDate: DateTime(1900),
-      lastDate: now,
-      helpText: 'Select your birthdate',
-    );
-    if (picked == null) return;
+    final picked = await showBirthdatePicker(context, _birthdate);
+    if (picked == null || !mounted) return;
     setState(() {
       _birthdate = picked;
-      _birthdateText.text = picked.toIso8601String().substring(0, 10);
+      _birthdateText.text = formatBirthdate(picked);
     });
   }
 
@@ -56,11 +53,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      final res = await ref.read(authRepositoryProvider).signUp(
+      final res = await ref
+          .read(authRepositoryProvider)
+          .signUp(
             email: _email.text.trim(),
             password: _password.text,
             fullName: _name.text.trim(),
             birthdate: _birthdate!,
+            aiConsent: _aiConsent,
           );
       if (res.session == null && mounted) {
         // Email confirmation is ON in Supabase: ask for the 6-digit code.
@@ -77,50 +77,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   void _showMessage(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  // --- design only: login input look, with floating label ---
-  InputDecoration _inputDecoration(
-    BuildContext context,
-    String label, {
-    Widget? suffixIcon,
-    String? helperText,
-  }) {
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Responsive.radius(context, 14)),
-          borderSide: BorderSide(color: color, width: width),
-        );
-
-    return InputDecoration(
-      labelText: label,
-      helperText: helperText,
-      helperMaxLines: 2,
-      helperStyle: TextStyle(
-        color: const Color(0xFF62776A),
-        fontSize: Responsive.fontSize(context, 12),
-      ),
-      labelStyle: TextStyle(
-        color: const Color(0xFF62776A),
-        fontSize: Responsive.fontSize(context, 14),
-      ),
-      floatingLabelStyle: TextStyle(
-        color: const Color(0xFF2E8B57),
-        fontSize: Responsive.fontSize(context, 14),
-        fontWeight: FontWeight.w600,
-      ),
-      fillColor: const Color(0xFFFBFDFB),
-      filled: true,
-      suffixIcon: suffixIcon,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: Responsive.size(context, 18),
-        vertical: Responsive.size(context, 16),
-      ),
-      border: border(const Color(0xFF90D5B7), 1.6),
-      enabledBorder: border(const Color(0xFF90D5B7), 1.6),
-      focusedBorder: border(const Color(0xFF2E8B57), 2.0),
-      errorBorder: border(Colors.red, 1.6),
-      focusedErrorBorder: border(Colors.red, 2.0),
-    );
   }
 
   // --- design only: login look ---
@@ -167,7 +123,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
                     style: fieldTextStyle,
-                    decoration: _inputDecoration(context, 'Full name'),
+                    decoration: authInputDecoration(context, 'Full name'),
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'Enter your name'
                         : null,
@@ -177,7 +133,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
                     style: fieldTextStyle,
-                    decoration: _inputDecoration(context, 'Email'),
+                    decoration: authInputDecoration(context, 'Email'),
                     validator: (v) => (v == null || !v.contains('@'))
                         ? 'Enter a valid email'
                         : null,
@@ -188,11 +144,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     readOnly: true,
                     onTap: _pickBirthdate,
                     style: fieldTextStyle,
-                    decoration: _inputDecoration(
+                    decoration: authInputDecoration(
                       context,
                       'Birthdate',
-                      suffixIcon: const Icon(Icons.calendar_today,
-                          color: Color(0xFF62776A)),
+                      suffixIcon: const Icon(
+                        Icons.calendar_today,
+                        color: Color(0xFF62776A),
+                      ),
                       helperText: 'EcoWell is for users aged 18 to 60',
                     ),
                     validator: (_) {
@@ -208,7 +166,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     controller: _password,
                     obscureText: _obscure,
                     style: fieldTextStyle,
-                    decoration: _inputDecoration(
+                    decoration: authInputDecoration(
                       context,
                       'Password',
                       helperText:
@@ -237,61 +195,35 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     controller: _confirm,
                     obscureText: _obscure,
                     style: fieldTextStyle,
-                    decoration:
-                        _inputDecoration(context, 'Confirm password'),
+                    decoration: authInputDecoration(
+                      context,
+                      'Confirm password',
+                    ),
                     validator: (v) =>
                         v != _password.text ? 'Passwords do not match' : null,
                   ),
                   gap,
                   ConsentCheckboxField(),
+                  CheckboxListTile(
+                    value: _aiConsent,
+                    onChanged: (v) => setState(() => _aiConsent = v ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'Optional: allow AI features. Your chat messages and '
+                      'visit scores are sent to an AI service to write the '
+                      'coach replies and visit notes. You can change this '
+                      'in Settings.',
+                    ),
+                  ),
                   SizedBox(height: Responsive.size(context, 20)),
 
                   // Sign up button (login gradient button)
-                  Container(
-                    width: double.infinity,
-                    height: Responsive.size(context, 54),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF75C19F), Color(0xFF1E5241)],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
-                      borderRadius:
-                          BorderRadius.circular(Responsive.radius(context, 14)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF1E5241).withValues(alpha: 0.35),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: _loading ? null : _submit,
-                        borderRadius: BorderRadius.circular(
-                            Responsive.radius(context, 14)),
-                        child: Center(
-                          child: _loading
-                              ? SizedBox(
-                                  width: Responsive.size(context, 24),
-                                  height: Responsive.size(context, 24),
-                                  child: const CircularProgressIndicator(
-                                      color: Colors.white, strokeWidth: 2.5),
-                                )
-                              : Text(
-                                  'Sign up',
-                                  style: TextStyle(
-                                    fontSize: Responsive.fontSize(context, 18),
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
+                  AuthGradientButton(
+                    label: 'Sign up',
+                    loading: _loading,
+                    onPressed: _submit,
                   ),
                   SizedBox(height: Responsive.size(context, 12)),
                 ],

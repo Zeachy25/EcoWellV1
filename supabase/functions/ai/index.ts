@@ -10,6 +10,14 @@ import {
   type SupabaseClient,
 } from "https://esm.sh/@supabase/supabase-js@2";
 
+import {
+  isCrisis,
+  nearbyNames,
+  parseVisit,
+  shortText,
+  type VisitForSummary,
+} from "./input.ts";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
@@ -70,21 +78,6 @@ Please reach out now:
 
 If you are in immediate danger, please call 911 or go to the nearest emergency room. If you can, stay with someone you trust while you make contact.`;
 
-const CRISIS_PATTERNS = [
-  /suicid/i,
-  /kill(ing)? myself/i,
-  /end(ing)? my life/i,
-  /self[-\s]?harm/i,
-  /hurt(ing)? myself/i,
-  /don'?t want to (live|be alive)/i,
-  /better off dead/i,
-  /no reason to live/i,
-  /magpakamatay/i,
-  /patayin (ang )?sarili/i,
-  /saktan (ang )?sarili/i,
-  /(ayoko|ayaw ko) nang mabuhay/i,
-];
-
 type ChatRole = "user" | "assistant";
 
 interface ChatRow {
@@ -112,28 +105,30 @@ const COACH_RESPONSE_SCHEMA = {
 };
 
 interface AiRequestBody {
+  /** "chat" (default) or "visit_summary". */
+  mode?: unknown;
   message?: unknown;
   nearby?: unknown;
+  /** Current weather as short text from the app, e.g. "28°C, partly cloudy". */
+  weather?: unknown;
+  /** For mode "visit_summary". */
+  visit?: unknown;
 }
+
+const VISIT_SUMMARY_PROMPT =
+  `You write the short note EcoWell shows after a green-space visit.
+
+Use the visit numbers you are given. PSS-4 stress scores run from 0 (low) to 16 (high); a lower "after" score means the visit helped. Quiet rating runs from 1 to 5.
+
+Write 2 or 3 short, warm sentences and about 60 words or fewer: say what changed, then give one gentle, practical suggestion for next time (a time of day, a breathing pause, a quieter spot). Plain text, no headings, no lists, no emojis.
+
+Never diagnose, never mention medication, and do not call the result good or bad. If stress went up, be kind and suggest a calming step.`;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
   });
-}
-
-function isCrisis(text: string): boolean {
-  return CRISIS_PATTERNS.some((pattern) => pattern.test(text));
-}
-
-function nearbyNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim().slice(0, 100))
-    .filter(Boolean)
-    .slice(0, 5);
 }
 
 function errorCode(error: unknown): string {
@@ -211,8 +206,7 @@ async function insertMessages(
 async function callGemini(
   message: string,
   history: ChatRow[],
-  profileName: string | null,
-  nearby: string[],
+  context: string[],
 ): Promise<CoachReply> {
   // Gemini expects a user turn first; drop any leading saved assistant rows
   // when older messages have rolled out of the history window.
@@ -227,18 +221,48 @@ async function callGemini(
   }));
   contents.push({ role: "user", parts: [{ text: message }] });
 
-  const context: string[] = [];
-  if (profileName) context.push(`The user's first name is ${profileName}.`);
-  if (nearby.length > 0) {
-    context.push(
-      `Nearby green spaces the app can suggest: ${nearby.join(", ")}.`,
-    );
-  }
-
   const systemInstruction = context.length > 0
     ? `${SYSTEM_PROMPT}\n\nApp context:\n${context.join("\n")}`
     : SYSTEM_PROMPT;
 
+  const text = await generate(systemInstruction, contents, {
+    temperature: 0.7,
+    maxOutputTokens: 350,
+    responseMimeType: "application/json",
+    responseSchema: COACH_RESPONSE_SCHEMA,
+  });
+  return parseCoachReply(text);
+}
+
+/** Writes the post-visit note (plain text). */
+async function summarizeVisit(
+  visit: VisitForSummary,
+  firstName: string | null,
+): Promise<string> {
+  const lines = [
+    firstName ? `Name: ${firstName}` : null,
+    `Place: ${visit.placeName}`,
+    `Time spent: ${visit.minutes} minutes`,
+    `PSS-4 before: ${visit.preScore}`,
+    `PSS-4 after: ${visit.postScore}`,
+    `Stress Reduction Score: ${visit.preScore - visit.postScore}`,
+    visit.quietRating !== null ? `Quiet rating: ${visit.quietRating}/5` : null,
+    visit.weather ? `Weather: ${visit.weather}` : null,
+  ].filter(Boolean);
+  const text = await generate(
+    VISIT_SUMMARY_PROMPT,
+    [{ role: "user", parts: [{ text: lines.join("\n") }] }],
+    { temperature: 0.6, maxOutputTokens: 200 },
+  );
+  return text.replace(/\s+/g, " ").trim().slice(0, 600);
+}
+
+/** One Gemini call; returns the text of the first candidate. */
+async function generate(
+  systemInstruction: string,
+  contents: { role: string; parts: { text: string }[] }[],
+  generationConfig: Record<string, unknown>,
+): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
@@ -255,12 +279,7 @@ async function callGemini(
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents,
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 350,
-            responseMimeType: "application/json",
-            responseSchema: COACH_RESPONSE_SCHEMA,
-          },
+          generationConfig,
         }),
         signal: controller.signal,
       },
@@ -287,7 +306,7 @@ async function callGemini(
       console.error("Gemini returned no text", data);
       throw new Error("Gemini returned no text");
     }
-    return parseCoachReply(text);
+    return text;
   } finally {
     clearTimeout(timeout);
   }
@@ -323,6 +342,24 @@ Deno.serve(async (request) => {
     return json({ code: "invalid_json", error: "Invalid request." }, 400);
   }
 
+  const mode = body.mode === "visit_summary" ? "visit_summary" : "chat";
+
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("full_name, streak_count, ai_consent_at")
+    .eq("id", user.id)
+    .maybeSingle();
+  const fullName = typeof profile?.full_name === "string"
+    ? profile.full_name.trim()
+    : "";
+  const firstName = fullName.split(/\s+/)[0] || null;
+  // Optional Consent B: nothing is sent to the AI service without it.
+  const consented = !!profile?.ai_consent_at;
+
+  if (mode === "visit_summary") {
+    return visitSummary(admin, user.id, body, consented, firstName);
+  }
+
   const message = typeof body.message === "string"
     ? body.message.trim()
     : "";
@@ -340,13 +377,13 @@ Deno.serve(async (request) => {
   }
 
   // Crisis language gets a local safety response and never reaches the model.
+  // It is answered even without AI consent, but only saved with it, and it
+  // counts toward the daily limit so it cannot be used to flood the table.
   if (isCrisis(message)) {
-    const messages = await insertMessages(
-      admin,
-      user.id,
-      message,
-      CRISIS_REPLY,
-    );
+    let messages: Record<string, unknown>[] = [];
+    if (consented && await takeQuota(admin, user.id) === "ok") {
+      messages = await insertMessages(admin, user.id, message, CRISIS_REPLY);
+    }
     return json({
       reply: CRISIS_REPLY,
       crisis: true,
@@ -355,36 +392,11 @@ Deno.serve(async (request) => {
     });
   }
 
-  if (!GEMINI_API_KEY) {
-    return json(
-      {
-        code: "ai_unavailable",
-        error: "The AI assistant is not configured yet.",
-      },
-      503,
-    );
-  }
+  if (!consented) return consentRequired();
+  if (!GEMINI_API_KEY) return notConfigured();
 
-  const { data: allowed, error: quotaError } = await admin.rpc(
-    "consume_ai_quota",
-    { p_user_id: user.id, p_limit: DAILY_LIMIT },
-  );
-  if (quotaError) {
-    console.error("Quota check failed", quotaError);
-    return json(
-      { code: "ai_unavailable", error: "The AI assistant is unavailable." },
-      503,
-    );
-  }
-  if (!allowed) {
-    return json(
-      {
-        code: "rate_limited",
-        error: "You have reached today's AI limit. Please try again tomorrow.",
-      },
-      429,
-    );
-  }
+  const quota = await takeQuota(admin, user.id);
+  if (quota !== "ok") return quotaResponse(quota);
 
   const { data: historyRows } = await admin
     .from("chat_messages")
@@ -392,27 +404,26 @@ Deno.serve(async (request) => {
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(HISTORY_LIMIT);
-
   const history = ((historyRows ?? []) as ChatRow[]).reverse();
 
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const fullName = typeof profile?.full_name === "string"
-    ? profile.full_name.trim()
-    : "";
-  const firstName = fullName.split(/\s+/)[0] || null;
+  const context: string[] = [];
+  if (firstName) context.push(`The user's first name is ${firstName}.`);
+  const nearby = nearbyNames(body.nearby);
+  if (nearby.length > 0) {
+    context.push(
+      `Nearby green spaces the app can suggest: ${nearby.join(", ")}.`,
+    );
+  }
+  const streak = typeof profile?.streak_count === "number"
+    ? profile.streak_count
+    : 0;
+  if (streak > 0) context.push(`Current visit streak: ${streak} day(s).`);
+  const weather = shortText(body.weather, 100);
+  if (weather) context.push(`Current weather near the user: ${weather}.`);
+  context.push(...await recentVisitLines(admin, user.id));
 
   try {
-    const coachReply = await callGemini(
-      message,
-      history,
-      firstName,
-      nearbyNames(body.nearby),
-    );
+    const coachReply = await callGemini(message, history, context);
     const messages = await insertMessages(
       admin,
       user.id,
@@ -439,3 +450,145 @@ Deno.serve(async (request) => {
     );
   }
 });
+
+type QuotaResult = "ok" | "limited" | "failed";
+
+async function takeQuota(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<QuotaResult> {
+  const { data: allowed, error } = await admin.rpc("consume_ai_quota", {
+    p_user_id: userId,
+    p_limit: DAILY_LIMIT,
+  });
+  if (error) {
+    console.error("Quota check failed", error);
+    return "failed";
+  }
+  return allowed ? "ok" : "limited";
+}
+
+function quotaResponse(result: QuotaResult): Response {
+  if (result === "limited") {
+    return json(
+      {
+        code: "rate_limited",
+        error: "You have reached today's AI limit. Please try again tomorrow.",
+      },
+      429,
+    );
+  }
+  return json(
+    { code: "ai_unavailable", error: "The AI assistant is unavailable." },
+    503,
+  );
+}
+
+function consentRequired(): Response {
+  return json(
+    {
+      code: "ai_consent_required",
+      error: "Turn on AI features in Settings to use the AI coach.",
+    },
+    403,
+  );
+}
+
+function notConfigured(): Response {
+  return json(
+    { code: "ai_unavailable", error: "The AI assistant is not configured yet." },
+    503,
+  );
+}
+
+/** The user's last 5 finished visits, as context lines for the coach. */
+async function recentVisitLines(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<string[]> {
+  // The service role bypasses row level security, so filter by user here.
+  const { data: visits, error } = await admin
+    .from("visit_summaries")
+    .select("place_id, entry_time, pre_score, post_score")
+    .eq("user_id", userId)
+    .eq("status", "completed")
+    .not("post_score", "is", null)
+    .order("entry_time", { ascending: false })
+    .limit(5);
+  if (error || !visits || visits.length === 0) return [];
+
+  const ids = [...new Set(visits.map((v) => v.place_id as string))];
+  const { data: places } = await admin
+    .from("green_spaces")
+    .select("id, name")
+    .in("id", ids);
+  const names = new Map(
+    (places ?? []).map((p) => [p.id as string, p.name as string]),
+  );
+
+  const lines = visits.map((v) => {
+    const day = String(v.entry_time).slice(0, 10);
+    const place = names.get(v.place_id as string) ?? "a green space";
+    const pre = v.pre_score as number;
+    const post = v.post_score as number;
+    return `- ${day}, ${place}: PSS-4 ${pre} -> ${post} (reduction ${
+      pre - post
+    })`;
+  });
+  return [
+    "Recent visits (newest first; PSS-4 runs 0 low to 16 high stress):",
+    ...lines,
+  ];
+}
+
+/** mode "visit_summary": the short note on the visit result screen. */
+async function visitSummary(
+  admin: SupabaseClient,
+  userId: string,
+  body: AiRequestBody,
+  consented: boolean,
+  firstName: string | null,
+): Promise<Response> {
+  const visit = parseVisit(body.visit);
+  if (!visit) {
+    return json({ code: "invalid_visit", error: "Invalid visit." }, 400);
+  }
+  if (!consented) return consentRequired();
+  if (!GEMINI_API_KEY) return notConfigured();
+
+  // Only for the caller's own finished visit.
+  const { data: row } = await admin
+    .from("visits")
+    .select("id, ai_summary")
+    .eq("id", visit.visitId)
+    .eq("user_id", userId)
+    .eq("status", "completed")
+    .maybeSingle();
+  if (!row) {
+    return json({ code: "invalid_visit", error: "Visit not found." }, 404);
+  }
+  if (typeof row.ai_summary === "string" && row.ai_summary) {
+    return json({ summary: row.ai_summary }); // already written once
+  }
+
+  const quota = await takeQuota(admin, userId);
+  if (quota !== "ok") return quotaResponse(quota);
+
+  try {
+    const summary = await summarizeVisit(visit, firstName);
+    const { error } = await admin
+      .from("visits")
+      .update({ ai_summary: summary })
+      .eq("id", visit.visitId)
+      .eq("user_id", userId);
+    if (error) console.error("Could not save the visit summary", error);
+    return json({ summary });
+  } catch (error) {
+    console.error("Visit summary failed", error);
+    await admin.rpc("refund_ai_quota", { p_user_id: userId });
+    return json(
+      { code: errorCode(error), error: "The summary is unavailable right now." },
+      503,
+    );
+  }
+}

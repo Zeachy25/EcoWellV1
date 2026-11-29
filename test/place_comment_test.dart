@@ -1,6 +1,5 @@
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:ecowell/features/community/domain/community_models.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('PlaceComment reads public author name and avatar', () {

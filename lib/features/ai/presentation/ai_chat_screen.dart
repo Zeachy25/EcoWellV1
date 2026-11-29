@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
@@ -13,6 +14,7 @@ import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../activities/data/activity_repository.dart';
 import '../../activities/domain/activity_models.dart';
 import '../../map/data/map_providers.dart';
+import '../data/ai_consent_repository.dart';
 import '../data/ai_providers.dart';
 import '../domain/ai_message.dart';
 import '../domain/ai_safety.dart';
@@ -76,7 +78,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         for (final space in ordered.take(5))
           '${space.name} (${space.categoryLabel})',
       ];
-    } catch (_) {
+    } catch (e) {
+      // Nearby places are optional context; the chat works without them.
+      logDebug('Nearby places for the AI coach failed: $e');
       return const [];
     }
   }
@@ -110,7 +114,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         completed = await _openActivityList(type);
       }
     } catch (e) {
-      debugPrint('Could not load $type activity: $e');
+      logDebug('Could not load $type activity: $e');
       if (mounted) {
         completed = await _openActivityList(type);
       }
@@ -168,7 +172,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       body: Column(
         children: [
           const _DisclaimerBar(),
-          if (chat.error != null)
+          if (chat.consentRequired)
+            const _AiConsentCard()
+          else if (chat.error != null)
             _ErrorBar(
               message: chat.error!,
               onClose: () =>
@@ -691,6 +697,88 @@ class _Composer extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Shown when the AI service refused because AI features are off
+/// (Optional Consent B). Turning them on here is the same as in Settings.
+class _AiConsentCard extends ConsumerStatefulWidget {
+  const _AiConsentCard();
+
+  @override
+  ConsumerState<_AiConsentCard> createState() => _AiConsentCardState();
+}
+
+class _AiConsentCardState extends ConsumerState<_AiConsentCard> {
+  bool _saving = false;
+
+  Future<void> _turnOn() async {
+    setState(() => _saving = true);
+    final repo = ref.read(aiConsentRepositoryProvider);
+    final chat = ref.read(aiChatControllerProvider.notifier);
+    try {
+      await repo.set(allowed: true);
+      ref.invalidate(aiConsentProvider);
+      chat.clearError();
+    } catch (e) {
+      logDebug('Could not save AI consent: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save. Please try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Turn on AI features?',
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'The AI coach sends your messages, your recent visit scores and '
+            'the weather to an AI service to write its replies. This is '
+            'optional, and you can turn it off any time in Settings.',
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              FilledButton(
+                onPressed: _saving ? null : _turnOn,
+                child: Text(_saving ? 'Saving…' : 'Turn on'),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _saving
+                    ? null
+                    : () => ref
+                          .read(aiChatControllerProvider.notifier)
+                          .clearError(),
+                child: const Text('Not now'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -16,21 +17,32 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../explore/presentation/explore_screen.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../geofence/data/geofence_service.dart';
-import '../../weather/data/weather_providers.dart';
 import '../../home/data/profile_providers.dart';
 import '../../home/presentation/home_screen.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../map/presentation/map_screen.dart';
+import '../../reminders/data/reminder_scheduler.dart';
 import '../../runs/data/run_repository.dart';
 import '../../runs/data/run_sync_service.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/data/visit_repository.dart';
 import '../../visit/data/visit_sync_service.dart';
+import '../../weather/data/weather_providers.dart';
 
-/// Lets other screens (for example Home's "Start Now") switch the main tab:
-/// 0 Home, 1 Explore, 2 Map, 3 Dashboard.
-final ValueNotifier<int> shellTabIndex = ValueNotifier<int>(0);
+/// The selected main tab: 0 Home, 1 Explore, 2 Map, 3 Dashboard. Other
+/// screens can switch it with `ref.read(shellTabProvider.notifier).select(i)`.
+/// It starts at Home each time the main frame is opened.
+final shellTabProvider = NotifierProvider.autoDispose<ShellTab, int>(
+  ShellTab.new,
+);
+
+class ShellTab extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void select(int index) => state = index;
+}
 
 class _CreateAction {
   const _CreateAction(
@@ -119,12 +131,11 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void initState() {
     super.initState();
-    shellTabIndex.value = 0;
-    shellTabIndex.addListener(_onTabRequested);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initGeofence();
       _syncQueuedData(); // anything recorded offline last time
+      unawaited(ref.read(reminderSchedulerProvider).reschedule());
       if (!ref.read(isOnlineProvider)) _showOfflineNoticeForAWhile();
     });
   }
@@ -132,7 +143,6 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void dispose() {
     _offlineNoticeTimer?.cancel();
-    shellTabIndex.removeListener(_onTabRequested);
     WidgetsBinding.instance.removeObserver(this);
     _geoSub?.cancel();
     _tapSub?.cancel();
@@ -198,7 +208,7 @@ class _MainShellState extends ConsumerState<MainShell>
         );
       }
     } catch (e) {
-      debugPrint('Geofence init error: $e');
+      logDebug('Geofence init error: $e');
     }
   }
 
@@ -305,7 +315,7 @@ class _MainShellState extends ConsumerState<MainShell>
       final match = spaces.where((s) => s.id == parts[1]);
       if (match.isNotEmpty) _openVisit(match.first);
     } catch (e) {
-      debugPrint('Notification tap error: $e');
+      logDebug('Notification tap error: $e');
     }
   }
 
@@ -337,8 +347,7 @@ class _MainShellState extends ConsumerState<MainShell>
   // ---- navigation bar ------------------------------------------------------
 
   /// Another screen asked for a different tab.
-  void _onTabRequested() {
-    final i = shellTabIndex.value;
+  void _onTabRequested(int i) {
     if (!mounted || i == _index) return;
     setState(() {
       _index = i;
@@ -351,7 +360,7 @@ class _MainShellState extends ConsumerState<MainShell>
       _index = i;
       _visited.add(i);
     });
-    shellTabIndex.value = i;
+    ref.read(shellTabProvider.notifier).select(i);
   }
 
   void _comingSoon(String name) {
@@ -430,6 +439,8 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(shellTabProvider, (_, i) => _onTabRequested(i));
+
     // Back online: send whatever the user did without a connection.
     // Losing the connection later only earns a short notice, no permanent bar.
     ref.listen<bool>(isOnlineProvider, (previous, next) {

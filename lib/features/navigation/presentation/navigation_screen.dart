@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -9,15 +10,19 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/format.dart';
 import '../../geofence/data/geofence_providers.dart';
+import '../../geofence/data/geofence_service.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
 import '../data/destination_geocoder.dart';
 import '../data/ors_routing_service.dart';
 import '../domain/route_models.dart';
 import '../domain/route_progress.dart';
+
+part 'navigation_panels.dart';
 
 /// In-app walking directions: route line, live position, next instruction,
 /// automatic re-routing, and an arrival prompt that offers "Start visit".
@@ -55,6 +60,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   BitmapDescriptor? _userDotIcon;
   Future<void>? _userDotIconFuture;
   StreamSubscription<Position>? _sub;
+  late final GeofenceService _geofence;
 
   late final AnimationController _dotController;
   late Animation<LatLng> _dotAnimation;
@@ -83,7 +89,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   DateTime? _lastReroute;
   bool _visitStartedFromArrival = false;
 
-  LatLng get _dest => _destination ?? LatLng(widget.space.lat, widget.space.lng);
+  LatLng get _dest =>
+      _destination ?? LatLng(widget.space.lat, widget.space.lng);
 
   LatLng get _animatedDot => _dotAnimation.value;
 
@@ -100,10 +107,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
     _dotController.addListener(_onDotAnimationTick);
 
+    // Directions need exact positions; the geofence shares the GPS stream.
+    _geofence = ref.read(geofenceServiceProvider)..holdPrecise();
     if (widget.manualCheckIn) {
-      ref
-          .read(geofenceServiceProvider)
-          .setManualNavigationTarget(widget.space.id);
+      _geofence.setManualNavigationTarget(widget.space.id);
     }
     _begin();
   }
@@ -122,8 +129,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   Future<BitmapDescriptor> _createUserDotIcon(double dpr) async {
     final pixelSize = _userDotLogicalSize * dpr;
-    final radius =
-        (_userDotLogicalSize / 2 - _userDotBorderWidth / 2) * dpr;
+    final radius = (_userDotLogicalSize / 2 - _userDotBorderWidth / 2) * dpr;
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     final center = ui.Offset(pixelSize / 2, pixelSize / 2);
@@ -140,9 +146,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     canvas.drawCircle(center, radius, border);
 
     final image = await recorder.endRecording().toImage(
-          pixelSize.round(),
-          pixelSize.round(),
-        );
+      pixelSize.round(),
+      pixelSize.round(),
+    );
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
 
@@ -155,13 +161,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   @override
   void dispose() {
     if (widget.manualCheckIn) {
-      ref
-          .read(geofenceServiceProvider)
-          .clearManualNavigationTarget(
-            widget.space.id,
-            visitStarted: _visitStartedFromArrival,
-          );
+      _geofence.clearManualNavigationTarget(
+        widget.space.id,
+        visitStarted: _visitStartedFromArrival,
+      );
     }
+    _geofence.releasePrecise();
     _dotController.removeListener(_onDotAnimationTick);
     _dotController.dispose();
     _sub?.cancel();
@@ -221,7 +226,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         near: LatLng(widget.space.lat, widget.space.lng),
       );
     } catch (e) {
-      debugPrint('Destination lookup failed: $e');
+      logDebug('Destination lookup failed: $e');
       return null;
     }
   }
@@ -279,9 +284,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
     _dotController.stop();
     _dotController.reset();
-    _dotAnimation = LatLngTween(begin: start, end: target)
-        .chain(CurveTween(curve: Curves.easeOut))
-        .animate(_dotController);
+    _dotAnimation = LatLngTween(
+      begin: start,
+      end: target,
+    ).chain(CurveTween(curve: Curves.easeOut)).animate(_dotController);
     _dotController.forward();
   }
 
@@ -389,7 +395,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
         setState(() => _rerouting = false);
       }
     } catch (e) {
-      debugPrint('Navigation route error: $e');
+      logDebug('Navigation route error: $e');
       if (!mounted) return;
       if (initial) {
         setState(() {
@@ -425,7 +431,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
-      debugPrint('Open in Google Maps failed: $e');
+      logDebug('Open in Google Maps failed: $e');
     }
   }
 
@@ -448,11 +454,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       );
     }
 
-    _sub = Geolocator.getPositionStream(
-      locationSettings: settings,
-    ).listen(_onPosition, onError: (Object e) {
-      debugPrint('Position stream error: $e');
-    });
+    _sub = Geolocator.getPositionStream(locationSettings: settings).listen(
+      _onPosition,
+      onError: (Object e) {
+        logDebug('Position stream error: $e');
+      },
+    );
   }
 
   void _onPosition(Position p) {
@@ -524,12 +531,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   Future<void> _followCamera(LatLng target) {
     return _runCameraUpdate((c) {
-      return c.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
-        target: target,
-        zoom: 18,
-        bearing: _bearing,
-        tilt: 40,
-      )));
+      return c.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(target: target, zoom: 18, bearing: _bearing, tilt: 40),
+        ),
+      );
     });
   }
 
@@ -542,8 +548,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   Future<void> _maybeReroute(Position p) async {
     if (_rerouting) return;
     final last = _lastReroute;
-    if (last != null &&
-        DateTime.now().difference(last) < _rerouteCooldown) {
+    if (last != null && DateTime.now().difference(last) < _rerouteCooldown) {
       return;
     }
 
@@ -558,7 +563,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       if (!mounted) return;
       _applyRoute(route, _rawLatLng(p));
     } catch (e) {
-      debugPrint('Reroute failed: $e');
+      logDebug('Reroute failed: $e');
     } finally {
       if (mounted) setState(() => _rerouting = false);
     }
@@ -699,26 +704,30 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
 
     if (solidPoints.length >= 2) {
-      out.add(Polyline(
-        polylineId: const PolylineId('routeCasing'),
-        points: solidPoints,
-        width: 12,
-        color: Colors.white,
-        jointType: JointType.round,
-        startCap: Cap.roundCap,
-        endCap: Cap.roundCap,
-        zIndex: 1,
-      ));
-      out.add(Polyline(
-        polylineId: const PolylineId('route'),
-        points: solidPoints,
-        width: 8,
-        color: Colors.blue.shade700,
-        jointType: JointType.round,
-        startCap: Cap.roundCap,
-        endCap: Cap.roundCap,
-        zIndex: 2,
-      ));
+      out.add(
+        Polyline(
+          polylineId: const PolylineId('routeCasing'),
+          points: solidPoints,
+          width: 12,
+          color: Colors.white,
+          jointType: JointType.round,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          zIndex: 1,
+        ),
+      );
+      out.add(
+        Polyline(
+          polylineId: const PolylineId('route'),
+          points: solidPoints,
+          width: 8,
+          color: Colors.blue.shade700,
+          jointType: JointType.round,
+          startCap: Cap.roundCap,
+          endCap: Cap.roundCap,
+          zIndex: 2,
+        ),
+      );
     }
 
     return out;
@@ -748,10 +757,10 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final currentStepIndex = steps.isEmpty
         ? -1
         : rawStepIndex < 0
-            ? 0
-            : rawStepIndex >= steps.length
-                ? steps.length - 1
-                : rawStepIndex;
+        ? 0
+        : rawStepIndex >= steps.length
+        ? steps.length - 1
+        : rawStepIndex;
     final nextStepIndex = currentStepIndex + 1;
     final nextStep = nextStepIndex < steps.length ? steps[nextStepIndex] : null;
 
@@ -771,15 +780,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     final remainingTime = route.distanceMeters <= 0
         ? 0.0
         : route.durationSeconds *
-            (progress.remainingMeters / route.distanceMeters);
+              (progress.remainingMeters / route.distanceMeters);
 
     return Stack(
       children: [
         GoogleMap(
-          initialCameraPosition: CameraPosition(
-            target: dot,
-            zoom: 17,
-          ),
+          initialCameraPosition: CameraPosition(target: dot, zoom: 17),
           polylines: _buildPolylines(route, dot),
           polygons: {
             if (space.boundary.length >= 3)
@@ -836,8 +842,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           right: 0,
           child: _InstructionBanner(
             icon: icon,
-            distanceText:
-                _arrived ? '' : formatDistance(progress.toNextMeters),
+            distanceText: _arrived ? '' : formatDistance(progress.toNextMeters),
             instruction: instruction,
             rerouting: _rerouting,
           ),
@@ -848,9 +853,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
             top: 100,
             left: 16,
             right: 16,
-            child: _DestinationReviewBar(
-              onConfirm: _confirmDestination,
-            ),
+            child: _DestinationReviewBar(onConfirm: _confirmDestination),
           ),
 
         // Bottom panel
@@ -923,236 +926,5 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       default:
         return Icons.straight;
     }
-  }
-}
-
-class LatLngTween extends Tween<LatLng> {
-  LatLngTween({
-    required LatLng begin,
-    required LatLng end,
-  }) : super(begin: begin, end: end);
-
-  @override
-  LatLng lerp(double t) => LatLng(
-        begin!.latitude + (end!.latitude - begin!.latitude) * t,
-        begin!.longitude + (end!.longitude - begin!.longitude) * t,
-      );
-}
-
-class _InstructionBanner extends StatelessWidget {
-  const _InstructionBanner({
-    required this.icon,
-    required this.distanceText,
-    required this.instruction,
-    required this.rerouting,
-  });
-
-  final IconData icon;
-  final String distanceText;
-  final String instruction;
-  final bool rerouting;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: scheme.primaryContainer,
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Icon(icon, size: 40, color: scheme.onPrimaryContainer),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (distanceText.isNotEmpty)
-                    Text(
-                      distanceText,
-                      style: textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: scheme.onPrimaryContainer,
-                      ),
-                    ),
-                  Text(
-                    rerouting ? 'Rerouting...' : instruction,
-                    style: textTheme.bodyLarge
-                        ?.copyWith(color: scheme.onPrimaryContainer),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DestinationReviewBar extends StatelessWidget {
-  const _DestinationReviewBar({
-    required this.onConfirm,
-  });
-
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface,
-      elevation: 4,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.edit_location, color: scheme.primary),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text('Drag the pin to the entrance, then confirm.'),
-            ),
-            TextButton(
-              onPressed: onConfirm,
-              child: const Text('Confirm'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomPanel extends StatelessWidget {
-  const _BottomPanel({
-    required this.arrived,
-    required this.placeName,
-    required this.remainingDistance,
-    required this.remainingTime,
-    required this.onEnd,
-    required this.onStartVisit,
-  });
-
-  final bool arrived;
-  final String placeName;
-  final String remainingDistance;
-  final String remainingTime;
-  final VoidCallback onEnd;
-  final VoidCallback onStartVisit;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: scheme.surface,
-      elevation: 8,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (arrived) ...[
-                Row(
-                  children: [
-                    Icon(Icons.flag, color: scheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'You have arrived at $placeName',
-                        style: textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text('Start your check-in when you are ready.'),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: onStartVisit,
-                  child: const Text('Start check-in'),
-                ),
-                TextButton(onPressed: onEnd, child: const Text('Not now')),
-              ] else
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            remainingTime,
-                            style: textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          Text('$remainingDistance remaining'),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed: onEnd,
-                      child: const Text('End'),
-                    ),
-                  ],
-                ),
-              const SizedBox(height: 8),
-              Text(
-                'Routes \u00a9 openrouteservice.org | '
-                'Map data \u00a9 OpenStreetMap contributors',
-                style: textTheme.bodySmall?.copyWith(fontSize: 10),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({
-    required this.message,
-    required this.onRetry,
-    required this.onClose,
-    this.onOpenExternal,
-  });
-
-  final String message;
-  final VoidCallback onRetry;
-  final VoidCallback onClose;
-  final VoidCallback? onOpenExternal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.alt_route,
-                size: 64, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 20),
-            FilledButton(onPressed: onRetry, child: const Text('Try again')),
-            if (onOpenExternal != null)
-              TextButton(
-                onPressed: onOpenExternal,
-                child: const Text('Open in Google Maps'),
-              ),
-            TextButton(onPressed: onClose, child: const Text('Close')),
-          ],
-        ),
-      ),
-    );
   }
 }

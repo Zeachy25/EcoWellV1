@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/run_repository.dart';
@@ -100,7 +101,7 @@ class RunHistoryScreen extends ConsumerWidget {
           ),
         ),
         error: (e, _) {
-          debugPrint('Run history error: $e');
+          logDebug('Run history error: $e');
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(32),

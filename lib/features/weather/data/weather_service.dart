@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/logger.dart';
 import '../domain/weather_models.dart';
 
 /// Current weather from Open-Meteo (free, no key; attribution is shown in
@@ -122,7 +122,7 @@ class WeatherService {
       ];
       return parts.isEmpty ? null : parts.join(', ');
     } catch (e) {
-      debugPrint('Place name error: $e');
+      logDebug('Place name error: $e');
       return null;
     }
   }

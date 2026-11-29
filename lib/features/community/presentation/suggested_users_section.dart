@@ -4,13 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
-import 'home_widgets.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
+import 'home_widgets.dart';
 import 'user_avatar.dart';
 
 /// "Suggested" / "Who to Follow": people you may want to follow, with
@@ -68,7 +69,9 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
         _users = list;
         _loading = false;
       });
-    } catch (_) {
+    } catch (e) {
+      // The section shows its own "could not load" state.
+      logDebug('Suggested users failed: $e');
       if (!mounted || request != _loadRequest) return;
       setState(() {
         _loading = false;
@@ -98,7 +101,8 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
     try {
       await ref.read(communityRepositoryProvider).setFollow(u.id, now);
       widget.onFollowChanged?.call(updated);
-    } catch (_) {
+    } catch (e) {
+      logDebug('Follow change failed: $e');
       _replace(u); // put it back
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

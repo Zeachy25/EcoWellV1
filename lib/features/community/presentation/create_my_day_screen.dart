@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/logger.dart';
 import '../data/community_repository.dart';
 import 'community_post_details.dart';
 import 'my_day_media_picker_screen.dart';
@@ -58,7 +59,7 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
         setState(() => _photo = MyDaySelectedPhoto(file: photo));
       }
     } catch (error) {
-      debugPrint('My Day camera error: $error');
+      logDebug('My Day camera error: $error');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open the camera.')),
@@ -80,17 +81,19 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
 
     setState(() => _sharing = true);
     try {
-      await ref.read(communityRepositoryProvider).createMyDay(
-        placeId: details.place.id,
-        placeName: details.place.name,
-        caption: _caption.text,
-        photo: photo.file,
-        visitMinutes: details.visitMinutes,
-        stressReduction: details.stressReduction,
-      );
+      await ref
+          .read(communityRepositoryProvider)
+          .createMyDay(
+            placeId: details.place.id,
+            placeName: details.place.name,
+            caption: _caption.text,
+            photo: photo.file,
+            visitMinutes: details.visitMinutes,
+            stressReduction: details.stressReduction,
+          );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
-      debugPrint('Create My Day error: $error');
+      logDebug('Create My Day error: $error');
       _showMessage('Could not share. Check your connection and try again.');
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -99,9 +102,9 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -119,7 +122,9 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
                 children: [
                   IconButton(
                     tooltip: 'Close',
-                    onPressed: _sharing ? null : () => Navigator.of(context).pop(),
+                    onPressed: _sharing
+                        ? null
+                        : () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close, color: Colors.white),
                   ),
                   const Expanded(
@@ -172,10 +177,7 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
                           ),
                         )
                       else if (photo.previewBytes != null)
-                        Image.memory(
-                          photo.previewBytes!,
-                          fit: BoxFit.cover,
-                        )
+                        Image.memory(photo.previewBytes!, fit: BoxFit.cover)
                       else
                         Image.file(
                           File(photo.file.path),

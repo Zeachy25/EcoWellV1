@@ -7,6 +7,12 @@ final geofenceServiceProvider = Provider<GeofenceService>((ref) {
   final service = GeofenceService(
     loadSpaces: () => ref.read(greenSpacesProvider.future),
   );
+  // Use a newer places list as soon as the app loads one (pull to refresh,
+  // back online), besides the service's own hourly refresh.
+  ref.listen(greenSpacesProvider, (_, next) {
+    final spaces = next.value;
+    if (spaces != null && service.isRunning) service.updateSpaces(spaces);
+  });
   ref.onDispose(service.dispose);
   return service;
 });

@@ -51,14 +51,20 @@ const legalSections = <LegalSection>[
   ),
   LegalSection(
     '6. Keeping and deleting data',
-    'We keep your data while your account is active. You can ask us to '
-        'delete your account and the data linked to it at any time.',
+    'We keep your data while your account is active. You can delete your '
+        'account and all the data linked to it at any time in Settings > '
+        'Delete account. Sending chat data to the AI service is optional '
+        '(Settings > Allow AI features) and can be turned off at any time.',
   ),
   LegalSection(
     '7. Security',
-    'Data is encrypted in transit, and access rules make sure you can only '
-        'read your own private records. No system is perfectly secure, so '
-        'please use a strong password.',
+    'Data is encrypted in transit (TLS) and stored encrypted at rest by our '
+        'hosting provider. On your phone, saved stress answers, run routes '
+        'and offline copies of your data are encrypted with AES-256, using a '
+        'key kept in the secure storage of your phone. Access rules make '
+        'sure you '
+        'can only read your own private records. No system is perfectly '
+        'secure, so please use a strong password.',
   ),
   LegalSection(
     '8. Not medical advice',

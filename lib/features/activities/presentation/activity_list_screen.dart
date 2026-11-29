@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/activity_repository.dart';
 import '../domain/activity_models.dart';
@@ -48,7 +49,7 @@ class ActivityListScreen extends ConsumerWidget {
           ),
         ),
         error: (e, _) {
-          debugPrint('Activities error: $e');
+          logDebug('Activities error: $e');
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(32),

@@ -1,0 +1,23 @@
+# flutter analyze
+# Branch chore/baseline, commit 7bf7b9f, 2026-11-28
+# Flutter 3.41.2 • channel stable • https://github.com/flutter/flutter.git
+
+Analyzing EcoWell...                                            
+
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\activity_runner_screen.dart:131:36 - deprecated_member_use
+   info - Unnecessary use of multiple underscores - lib\features\activities\presentation\activity_runner_screen.dart:160:27 - unnecessary_underscores
+   info - Statements in an if should be enclosed in a block - lib\features\activities\presentation\breathing_step_view.dart:110:9 - curly_braces_in_flow_control_structures
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\breathing_step_view.dart:186:52 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\completion_celebration.dart:99:33 - deprecated_member_use
+   info - Unnecessary use of multiple underscores - lib\features\activities\presentation\completion_celebration.dart:116:32 - unnecessary_underscores
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\completion_celebration.dart:125:32 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\completion_celebration.dart:207:53 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\completion_celebration.dart:302:40 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\activities\presentation\completion_celebration.dart:363:53 - deprecated_member_use
+   info - Unnecessary use of multiple underscores - lib\features\activities\presentation\lungs_view.dart:91:22 - unnecessary_underscores
+  error - The getter 'faceChest' isn't defined for the type 'AudioAssets' - test\activity_audio_test.dart:23:21 - undefined_getter
+  error - The getter 'feetLegs' isn't defined for the type 'AudioAssets' - test\activity_audio_test.dart:29:21 - undefined_getter
+  error - The getter 'hearing' isn't defined for the type 'AudioAssets' - test\activity_audio_test.dart:42:21 - undefined_getter
+
+14 issues found. (ran in 13.9s)
+exit code: 1

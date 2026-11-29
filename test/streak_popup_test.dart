@@ -1,10 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:ecowell/features/dashboard/data/dashboard_repository.dart';
 import 'package:ecowell/features/dashboard/domain/dashboard_models.dart';
 import 'package:ecowell/features/visit/presentation/streak_popup.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// Minimal dashboard data: no extra visits, so only "today" lights up.
 final _emptyDashboard = DashboardData.fromJson(const {
@@ -17,9 +16,7 @@ final _emptyDashboard = DashboardData.fromJson(const {
 
 Widget _host(int streak) {
   return ProviderScope(
-    overrides: [
-      dashboardProvider.overrideWith((ref) async => _emptyDashboard),
-    ],
+    overrides: [dashboardProvider.overrideWith((ref) async => _emptyDashboard)],
     child: MaterialApp(home: StreakPopup(streakCount: streak)),
   );
 }
@@ -31,17 +28,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(find.text('1'), findsOneWidget);
-    expect(find.text('DAY'), findsOneWidget);
+    expect(find.text('day streak'), findsOneWidget);
     expect(find.text('Nice work!'), findsOneWidget);
     expect(find.text('Mon'), findsOneWidget);
     expect(find.text('Sun'), findsOneWidget);
   });
 
-  testWidgets('a full week switches the unit to WEEK', (tester) async {
+  testWidgets('a full week switches the unit to weeks', (tester) async {
     await tester.pumpWidget(_host(7));
     await tester.pump(const Duration(milliseconds: 900));
 
-    expect(find.text('7'), findsOneWidget);
-    expect(find.text('WEEK'), findsOneWidget);
+    // 7 days is shown as "1 week streak", with the day count underneath.
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('week streak'), findsOneWidget);
+    expect(find.text('7 days in a row'), findsOneWidget);
+  });
+
+  testWidgets('13 days still counts as 1 week', (tester) async {
+    await tester.pumpWidget(_host(13));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('13 days in a row'), findsOneWidget);
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../map/data/map_providers.dart';
@@ -83,7 +84,7 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
       }
       await _selectPlace(best);
     } catch (e) {
-      debugPrint('Default place error: $e');
+      logDebug('Default place error: $e');
     }
   }
 
@@ -105,8 +106,9 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
         _includeVisit = visit != null;
       });
       _notifyChanged();
-    } catch (_) {
+    } catch (e) {
       // Sharing still works without visit stats.
+      logDebug('Could not load visit stats for the post: $e');
     }
   }
 

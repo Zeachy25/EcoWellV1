@@ -1,7 +1,6 @@
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:ecowell/core/utils/format.dart';
 import 'package:ecowell/features/community/domain/user_profile.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('UserProfile.fromJson', () {

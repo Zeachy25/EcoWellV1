@@ -26,11 +26,17 @@ class CelebrationView extends StatefulWidget {
 class _CelebrationViewState extends State<CelebrationView>
     with TickerProviderStateMixin {
   late final AnimationController _confetti = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 3400));
+    vsync: this,
+    duration: const Duration(milliseconds: 3400),
+  );
   late final AnimationController _pop = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900));
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
   late final AnimationController _pulse = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1800));
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
 
   final List<_Piece> _pieces = () {
     final r = math.Random(7);
@@ -46,7 +52,7 @@ class _CelebrationViewState extends State<CelebrationView>
     'A bit tense',
     'Neutral',
     'Good',
-    'Calm'
+    'Calm',
   ];
 
   @override
@@ -96,7 +102,7 @@ class _CelebrationViewState extends State<CelebrationView>
         borderRadius: BorderRadius.circular(28),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(.14),
+            color: Colors.black.withValues(alpha: .14),
             blurRadius: 36,
             offset: const Offset(0, 14),
           ),
@@ -113,7 +119,7 @@ class _CelebrationViewState extends State<CelebrationView>
               children: [
                 AnimatedBuilder(
                   animation: _pulse,
-                  builder: (_, __) => Transform.scale(
+                  builder: (_, _) => Transform.scale(
                     scale: 1 + .35 * _pulse.value,
                     child: Container(
                       width: 88,
@@ -121,8 +127,9 @@ class _CelebrationViewState extends State<CelebrationView>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: scheme.primary
-                              .withOpacity(.4 * (1 - _pulse.value)),
+                          color: scheme.primary.withValues(
+                            alpha: .4 * (1 - _pulse.value),
+                          ),
                           width: 3,
                         ),
                       ),
@@ -140,15 +147,20 @@ class _CelebrationViewState extends State<CelebrationView>
                       colors: [scheme.primary, scheme.tertiary],
                     ),
                   ),
-                  child: Icon(Icons.check_rounded,
-                      size: 52, color: scheme.onPrimary),
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: 52,
+                    color: scheme.onPrimary,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 8),
-          Text('Well done',
-              style: text.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+          Text(
+            'Well done',
+            style: text.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 6),
           Text(
             'You finished ${a.title}.\nTake a moment to notice how you feel.',
@@ -159,24 +171,30 @@ class _CelebrationViewState extends State<CelebrationView>
           Row(
             children: [
               Expanded(
-                  child: _Stat(
-                      icon: Icons.timer_outlined,
-                      value: a.durationText,
-                      label: 'Time')),
+                child: _Stat(
+                  icon: Icons.timer_outlined,
+                  value: a.durationText,
+                  label: 'Time',
+                ),
+              ),
               if (rounds > 0) ...[
                 const SizedBox(width: 8),
                 Expanded(
-                    child: _Stat(
-                        icon: Icons.loop,
-                        value: '$rounds',
-                        label: 'Rounds')),
+                  child: _Stat(
+                    icon: Icons.loop,
+                    value: '$rounds',
+                    label: 'Rounds',
+                  ),
+                ),
               ],
               const SizedBox(width: 8),
               Expanded(
-                  child: _Stat(
-                      icon: Icons.checklist_rounded,
-                      value: '${a.steps.length}',
-                      label: 'Steps')),
+                child: _Stat(
+                  icon: Icons.checklist_rounded,
+                  value: '${a.steps.length}',
+                  label: 'Steps',
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -204,7 +222,7 @@ class _CelebrationViewState extends State<CelebrationView>
                         shape: BoxShape.circle,
                         color: _mood == i
                             ? scheme.primaryContainer
-                            : scheme.outlineVariant.withOpacity(.25),
+                            : scheme.outlineVariant.withValues(alpha: .25),
                         border: Border.all(
                           color: _mood == i
                               ? scheme.primary
@@ -215,8 +233,10 @@ class _CelebrationViewState extends State<CelebrationView>
                       child: AnimatedScale(
                         scale: _mood == i ? 1.2 : 1,
                         duration: const Duration(milliseconds: 220),
-                        child:
-                            Text(_moods[i], style: const TextStyle(fontSize: 26)),
+                        child: Text(
+                          _moods[i],
+                          style: const TextStyle(fontSize: 26),
+                        ),
                       ),
                     ),
                   ),
@@ -239,10 +259,14 @@ class _CelebrationViewState extends State<CelebrationView>
                     child: SingleChildScrollView(
                       child: ScaleTransition(
                         scale: CurvedAnimation(
-                            parent: _pop, curve: Curves.elasticOut),
+                          parent: _pop,
+                          curve: Curves.elasticOut,
+                        ),
                         child: FadeTransition(
                           opacity: CurvedAnimation(
-                              parent: _pop, curve: const Interval(0, .4)),
+                            parent: _pop,
+                            curve: const Interval(0, .4),
+                          ),
                           child: SizedBox(width: double.infinity, child: card),
                         ),
                       ),
@@ -253,7 +277,9 @@ class _CelebrationViewState extends State<CelebrationView>
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 52),
+                    ),
                     onPressed: widget.onDone,
                     child: const Text('Done'),
                   ),
@@ -299,18 +325,20 @@ class _Stat extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer.withOpacity(.55),
+        color: scheme.primaryContainer.withValues(alpha: .55),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         children: [
           Icon(icon, size: 20, color: scheme.primary),
           const SizedBox(height: 6),
-          Text(value,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+          ),
           Text(label, style: text.bodySmall),
         ],
       ),
@@ -320,13 +348,13 @@ class _Stat extends StatelessWidget {
 
 class _Piece {
   _Piece(math.Random r)
-      : angle = -math.pi * (.12 + .76 * r.nextDouble()),
-        speed = 340 + r.nextDouble() * 560,
-        size = 6 + r.nextDouble() * 7,
-        spin = (r.nextDouble() - .5) * 14,
-        phase = r.nextDouble() * 6.28,
-        color = r.nextInt(6),
-        round = r.nextBool();
+    : angle = -math.pi * (.12 + .76 * r.nextDouble()),
+      speed = 340 + r.nextDouble() * 560,
+      size = 6 + r.nextDouble() * 7,
+      spin = (r.nextDouble() - .5) * 14,
+      phase = r.nextDouble() * 6.28,
+      color = r.nextInt(6),
+      round = r.nextBool();
 
   final double angle, speed, size, spin, phase;
   final int color;
@@ -355,12 +383,11 @@ class _ConfettiPainter extends CustomPainter {
 
     for (final p in pieces) {
       final x = ox + math.cos(p.angle) * p.speed * travel;
-      final y = oy +
-          math.sin(p.angle) * p.speed * travel +
-          .5 * _gravity * sec * sec;
+      final y =
+          oy + math.sin(p.angle) * p.speed * travel + .5 * _gravity * sec * sec;
       if (y > size.height + 20) continue;
       final paint = Paint()
-        ..color = palette[p.color % palette.length].withOpacity(fade);
+        ..color = palette[p.color % palette.length].withValues(alpha: fade);
       canvas.save();
       canvas.translate(x, y);
       canvas.rotate(p.phase + p.spin * sec);
@@ -369,9 +396,13 @@ class _ConfettiPainter extends CustomPainter {
       } else {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-              Rect.fromCenter(
-                  center: Offset.zero, width: p.size, height: p.size * .55),
-              const Radius.circular(2)),
+            Rect.fromCenter(
+              center: Offset.zero,
+              width: p.size,
+              height: p.size * .55,
+            ),
+            const Radius.circular(2),
+          ),
           paint,
         );
       }

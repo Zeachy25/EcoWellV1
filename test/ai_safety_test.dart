@@ -1,8 +1,8 @@
-import 'package:flutter_test/flutter_test.dart';
 import 'dart:math';
 
 import 'package:ecowell/features/ai/domain/ai_message.dart';
 import 'package:ecowell/features/ai/domain/ai_safety.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('crisis detection', () {

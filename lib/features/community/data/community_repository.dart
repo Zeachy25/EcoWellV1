@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/community_models.dart';
 
@@ -51,7 +51,7 @@ class CommunityRepository {
       return _parseFeed(res);
     } catch (e) {
       if (!firstPage) rethrow;
-      debugPrint('Feed fetch failed, trying cache: $e');
+      logDebug('Feed fetch failed, trying cache: $e');
       final cached = await _cache.read(cacheKey);
       if (cached is List) return _parseFeed(cached);
       rethrow;
@@ -111,7 +111,10 @@ class CommunityRepository {
       if (uploaded.isNotEmpty) {
         try {
           await _client.storage.from(_bucket).remove(uploaded);
-        } catch (_) {}
+        } catch (cleanupError) {
+          // Best effort; the original error below is what the user sees.
+          logDebug('Could not remove uploaded photos: $cleanupError');
+        }
       }
       rethrow;
     }
@@ -238,11 +241,11 @@ class CommunityRepository {
       try {
         await cachePlaceSocial(map);
       } catch (e) {
-        debugPrint('Could not cache place social data: $e');
+        logDebug('Could not cache place social data: $e');
       }
       return map;
     } catch (e) {
-      debugPrint('Place social fetch failed, trying cache: $e');
+      logDebug('Place social fetch failed, trying cache: $e');
       final cached = await readCachedPlaceSocial();
       if (cached != null) return cached;
       rethrow;
@@ -425,7 +428,10 @@ class CommunityRepository {
     } catch (e) {
       try {
         await _client.storage.from(_bucket).remove([path]);
-      } catch (_) {}
+      } catch (cleanupError) {
+        // Best effort; the original error below is what the user sees.
+        logDebug('Could not remove uploaded My Day photo: $cleanupError');
+      }
       rethrow;
     }
   }
@@ -474,11 +480,11 @@ class CommunityRepository {
           for (final user in following) user.toJson(),
         ]);
       } catch (e) {
-        debugPrint('Could not cache followed profiles: $e');
+        logDebug('Could not cache followed profiles: $e');
       }
       return following;
     } catch (e) {
-      debugPrint('Following fetch failed, trying cache: $e');
+      logDebug('Following fetch failed, trying cache: $e');
       try {
         final cached = await _cache.read(cacheKey);
         if (cached is List) {
@@ -488,7 +494,7 @@ class CommunityRepository {
           ];
         }
       } catch (cacheError) {
-        debugPrint('Could not read followed profiles cache: $cacheError');
+        logDebug('Could not read followed profiles cache: $cacheError');
       }
       rethrow;
     }
@@ -506,7 +512,7 @@ class CommunityRepository {
       await _cache.write(cacheKey, res);
       return _parseFeed(res);
     } catch (e) {
-      debugPrint('User posts fetch failed, trying cache: $e');
+      logDebug('User posts fetch failed, trying cache: $e');
       final cached = await _cache.read(cacheKey);
       if (cached is List) return _parseFeed(cached);
       rethrow;

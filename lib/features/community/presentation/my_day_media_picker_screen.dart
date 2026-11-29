@@ -192,7 +192,7 @@ class _MyDayMediaPickerScreenState extends State<MyDayMediaPickerScreen> {
         ),
       ),
     );
-    if (selected == null || selected == _album) return;
+    if (selected == null || selected == _album || !mounted) return;
     setState(() {
       _album = selected;
       _selected = null;

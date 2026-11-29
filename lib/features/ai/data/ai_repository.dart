@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/ai_message.dart';
 
@@ -57,7 +57,7 @@ class AiRepository {
       await cacheMessages(merged);
       return merged;
     } catch (e) {
-      debugPrint('AI history fetch failed, using saved copy: $e');
+      logDebug('AI history fetch failed, using saved copy: $e');
       return cached;
     }
   }
@@ -70,10 +70,18 @@ class AiRepository {
   Future<AiReply> sendMessage(
     String text, {
     List<String> nearby = const [],
+    String? weather,
   }) async {
     try {
       final response = await _client.functions
-          .invoke('ai', body: {'message': text, 'nearby': nearby})
+          .invoke(
+            'ai',
+            body: {
+              'message': text,
+              'nearby': nearby,
+              'weather': ?weather,
+            },
+          )
           .timeout(const Duration(seconds: 35));
 
       final data = response.data;
@@ -111,11 +119,53 @@ class AiRepository {
     } on AiException {
       rethrow;
     } catch (e) {
-      debugPrint('AI request failed: $e');
+      logDebug('AI request failed: $e');
       throw const AiException(
         'offline',
         'You appear to be offline. Showing a local suggestion instead.',
       );
+    }
+  }
+
+  /// The AI coach's short note about a finished visit (saved with the
+  /// visit on the server). Null when AI features are off, the phone is
+  /// offline or the service fails; the result screen then shows no note.
+  Future<String?> summarizeVisit({
+    required String visitId,
+    required String placeName,
+    required int preScore,
+    required int postScore,
+    required int minutes,
+    int? quietRating,
+    String? weather,
+  }) async {
+    try {
+      final response = await _client.functions
+          .invoke(
+            'ai',
+            body: {
+              'mode': 'visit_summary',
+              'visit': {
+                'visit_id': visitId,
+                'place_name': placeName,
+                'pre_score': preScore,
+                'post_score': postScore,
+                'minutes': minutes,
+                'quiet_rating': ?quietRating,
+                'weather': ?weather,
+              },
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      final summary = (response.data is Map)
+          ? (response.data as Map)['summary']
+          : null;
+      return summary is String && summary.trim().isNotEmpty
+          ? summary.trim()
+          : null;
+    } catch (e) {
+      logDebug('Visit summary not available: $e');
+      return null;
     }
   }
 
@@ -152,6 +202,8 @@ class AiRepository {
         return 'You have reached today’s AI limit. Please try again tomorrow.';
       case 'message_too_long':
         return 'Please keep messages under 2,000 characters.';
+      case 'ai_consent_required':
+        return 'Turn on AI features to use the AI coach.';
       case 'offline':
         return 'You appear to be offline. Showing a local suggestion instead.';
       case 'timeout':
