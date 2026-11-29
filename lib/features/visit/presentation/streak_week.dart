@@ -28,13 +28,13 @@ class _DayIndicator extends StatelessWidget {
             shape: BoxShape.circle,
             color: isVisited
                 ? const Color(0xFF2E9E6B)
-                : (isToday ? const Color(0xFFE8F5EE) : const Color(0xFFF5FAF7)),
+                : (isToday ? context.eco.mintLight : context.eco.surfaceMuted),
             border: Border.all(
               color: isVisited
                   ? const Color(0xFF237E55)
                   : (isToday
                         ? const Color(0xFF38B289)
-                        : const Color(0xFF90D5B7)),
+                        : context.eco.inputBorder),
               width: isToday ? 2.0 : 1.4,
             ),
             boxShadow: isVisited
@@ -72,7 +72,7 @@ class _DayIndicator extends StatelessWidget {
           style: TextStyle(
             fontSize: Responsive.fontSize(context, 12),
             fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
-            color: isToday ? AppColors.textPrimary : const Color(0xFF55695C),
+            color: isToday ? context.eco.textPrimary : context.eco.textSecondary,
           ),
         ),
       ],
@@ -93,7 +93,7 @@ String _milestoneLabel(int days) {
 }
 
 BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
-  color: Colors.white,
+  color: context.eco.surface,
   borderRadius: BorderRadius.circular(
     Responsive.radius(context, 24).clamp(16.0, 24.0),
   ),
@@ -145,7 +145,7 @@ class _CardDivider extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: 1,
-      color: const Color(0xFFE2EBE5),
+      color: context.eco.cardBorder,
     );
   }
 }
@@ -194,7 +194,7 @@ class _StreakBottomCard extends StatelessWidget {
               fontSize: Responsive.fontSize(context, 13),
               height: 1.35,
               fontWeight: FontWeight.w500,
-              color: const Color(0xFF3B5045),
+              color: context.eco.textSecondary,
             ),
           ),
           _MilestoneBar(days: streakDays),
@@ -234,14 +234,14 @@ class _MilestoneBar extends StatelessWidget {
                 style: TextStyle(
                   fontSize: Responsive.fontSize(context, 12.5),
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: context.eco.textPrimary,
                 ),
               ),
               Text(
                 '$toGo ${toGo == 1 ? 'day' : 'days'} to go',
                 style: TextStyle(
                   fontSize: Responsive.fontSize(context, 12),
-                  color: AppColors.textSecondary,
+                  color: context.eco.textSecondary,
                 ),
               ),
             ],

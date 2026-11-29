@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 
 /// Section heading with an optional action link (for example "See All").
@@ -30,7 +31,7 @@ class SectionTitle extends StatelessWidget {
             style: TextStyle(
               fontSize: Responsive.fontSize(context, 16),
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: context.eco.textPrimary,
             ),
           ),
         ),

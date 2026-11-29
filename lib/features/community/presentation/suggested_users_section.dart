@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
@@ -151,7 +152,7 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
       body = Text(
         'No suggestions yet. Invite friends to join EcoWell!',
         style: TextStyle(
-          color: AppColors.textSecondary,
+          color: context.eco.textSecondary,
           fontSize: Responsive.fontSize(context, 13),
         ),
       );
@@ -210,9 +211,9 @@ class _SuggestedCard extends StatelessWidget {
         height: double.infinity,
         padding: EdgeInsets.all(Responsive.size(context, 12)),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: context.eco.surface,
           borderRadius: BorderRadius.circular(Responsive.radius(context, 16)),
-          border: Border.all(color: AppColors.cardBorder),
+          border: Border.all(color: context.eco.cardBorder),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -231,7 +232,7 @@ class _SuggestedCard extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: Responsive.fontSize(context, 13),
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
               ),
             ),
             Text(
@@ -239,7 +240,7 @@ class _SuggestedCard extends StatelessWidget {
               '${user.followers == 1 ? 'Follower' : 'Followers'}',
               style: TextStyle(
                 fontSize: Responsive.fontSize(context, 11),
-                color: AppColors.textSecondary,
+                color: context.eco.textSecondary,
               ),
             ),
             const Spacer(),
@@ -280,8 +281,8 @@ class _SuggestedCard extends StatelessWidget {
                 onPressed: onRemove,
                 style: OutlinedButton.styleFrom(
                   padding: EdgeInsets.zero,
-                  foregroundColor: AppColors.textSecondary,
-                  side: const BorderSide(color: AppColors.cardBorder),
+                  foregroundColor: context.eco.textSecondary,
+                  side: BorderSide(color: context.eco.cardBorder),
                 ),
                 child: const Text('Remove', style: TextStyle(fontSize: 12)),
               ),
@@ -303,9 +304,9 @@ class _SuggestedCardSkeleton extends StatelessWidget {
       height: double.infinity,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(Responsive.radius(context, 16)),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       child: Row(
         children: [

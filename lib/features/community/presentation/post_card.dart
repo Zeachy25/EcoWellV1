@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
@@ -74,7 +74,7 @@ class PostCard extends StatelessWidget {
         _Chip(
           icon: Icons.timer_outlined,
           text: formatDuration(p.visitMinutes! * 60.0),
-          color: AppColors.forestMid,
+          color: context.eco.greenInkSoft,
         ),
       );
     }
@@ -85,7 +85,7 @@ class PostCard extends StatelessWidget {
           _Chip(
             icon: Icons.trending_down_rounded,
             text: 'Stress \u2212$r',
-            color: AppColors.forestMid,
+            color: context.eco.greenInkSoft,
             filled: true,
           ),
         );
@@ -99,10 +99,10 @@ class PostCard extends StatelessWidget {
         );
       } else {
         chips.add(
-          const _Chip(
+          _Chip(
             icon: Icons.remove_rounded,
             text: 'Stress unchanged',
-            color: AppColors.textSecondary,
+            color: context.eco.textSecondary,
           ),
         );
       }
@@ -149,10 +149,10 @@ class PostCard extends StatelessWidget {
     return Container(
       margin: EdgeInsets.only(bottom: Responsive.size(context, 16)),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: AppShadows.card,
+        border: Border.all(color: context.eco.cardBorder),
+        boxShadow: context.eco.cardShadow,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
@@ -192,7 +192,7 @@ class PostCard extends StatelessWidget {
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: Responsive.fontSize(context, 15),
-                              color: AppColors.textPrimary,
+                              color: context.eco.textPrimary,
                             ),
                           ),
                         ),
@@ -203,7 +203,7 @@ class PostCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: Responsive.fontSize(context, 12),
-                            color: AppColors.textSecondary,
+                            color: context.eco.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -221,16 +221,16 @@ class PostCard extends StatelessWidget {
                                   children: [
                                     TextSpan(
                                       text: p.placeName,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
+                                        color: context.eco.textPrimary,
                                       ),
                                     ),
                                     if (hasAddress)
                                       TextSpan(
                                         text: ' \u00b7 ${p.placeAddress}',
-                                        style: const TextStyle(
-                                          color: AppColors.textSecondary,
+                                        style: TextStyle(
+                                          color: context.eco.textSecondary,
                                         ),
                                       ),
                                   ],
@@ -273,7 +273,7 @@ class PostCard extends StatelessWidget {
                               child: Text('Report post'),
                             ),
                         ],
-                        child: const SizedBox(
+                        child: SizedBox(
                           width: 28,
                           height: 32,
                           child: Align(
@@ -281,7 +281,7 @@ class PostCard extends StatelessWidget {
                             child: Icon(
                               Icons.more_horiz,
                               size: 22,
-                              color: AppColors.textSecondary,
+                              color: context.eco.textSecondary,
                             ),
                           ),
                         ),
@@ -301,7 +301,7 @@ class PostCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: Responsive.fontSize(context, 14),
                     height: 1.4,
-                    color: AppColors.textPrimary,
+                    color: context.eco.textPrimary,
                   ),
                 ),
               ),
@@ -358,7 +358,7 @@ class PostCard extends StatelessWidget {
                               left: 15.0 * i,
                               child: CircleAvatar(
                                 radius: 12,
-                                backgroundColor: AppColors.surface,
+                                backgroundColor: context.eco.surface,
                                 child: UserAvatar(
                                   name: p.likers[i].name,
                                   url: p.likers[i].avatarUrl,
@@ -380,7 +380,7 @@ class PostCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: Responsive.fontSize(context, 12),
-                        color: AppColors.textSecondary,
+                        color: context.eco.textSecondary,
                       ),
                     ),
                   ),
@@ -391,7 +391,7 @@ class PostCard extends StatelessWidget {
                       '${p.commentCount == 1 ? 'comment' : 'comments'}',
                       style: TextStyle(
                         fontSize: Responsive.fontSize(context, 12),
-                        color: AppColors.textSecondary,
+                        color: context.eco.textSecondary,
                       ),
                     ),
                   ),
@@ -400,7 +400,7 @@ class PostCard extends StatelessWidget {
             ),
 
             // ── Heart | Comment | Share ──
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: context.eco.cardBorder),
             IntrinsicHeight(
               child: Row(
                 children: [
@@ -409,24 +409,24 @@ class PostCard extends StatelessWidget {
                     icon: p.likedByMe ? Icons.favorite : Icons.favorite_border,
                     color: p.likedByMe
                         ? Colors.redAccent
-                        : AppColors.textPrimary,
+                        : context.eco.textPrimary,
                     onTap: onLike,
                   ),
-                  const VerticalDivider(
+                  VerticalDivider(
                     width: 1,
                     thickness: 1,
-                    color: AppColors.cardBorder,
+                    color: context.eco.cardBorder,
                   ),
                   _BarButton(
                     tooltip: 'Comments',
                     icon: Icons.chat_bubble_outline,
-                    color: AppColors.textPrimary,
+                    color: context.eco.textPrimary,
                     onTap: onComments,
                   ),
-                  const VerticalDivider(
+                  VerticalDivider(
                     width: 1,
                     thickness: 1,
-                    color: AppColors.cardBorder,
+                    color: context.eco.cardBorder,
                   ),
                   _BarButton(
                     tooltip: p.isShareUnavailable
@@ -434,8 +434,8 @@ class PostCard extends StatelessWidget {
                         : 'Share',
                     icon: Icons.ios_share,
                     color: p.isShareUnavailable
-                        ? AppColors.textTertiary
-                        : AppColors.textPrimary,
+                        ? context.eco.textTertiary
+                        : context.eco.textPrimary,
                     onTap: p.isShareUnavailable ? null : onShare,
                   ),
                 ],
@@ -541,7 +541,7 @@ class _RatingBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: Responsive.fontSize(context, 12),
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: context.eco.textPrimary,
             ),
           ),
         ],

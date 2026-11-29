@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/eco_colors.dart';
 import '../../../../core/utils/responsive.dart';
 
 /// The look of every text field on the sign-in pages: white fill, green
@@ -20,11 +21,11 @@ InputDecoration authInputDecoration(
     helperText: helperText,
     helperMaxLines: 2,
     helperStyle: TextStyle(
-      color: const Color(0xFF62776A),
+      color: context.eco.textSecondary,
       fontSize: Responsive.fontSize(context, 12),
     ),
     labelStyle: TextStyle(
-      color: const Color(0xFF62776A),
+      color: context.eco.textSecondary,
       fontSize: Responsive.fontSize(context, 14),
     ),
     floatingLabelStyle: TextStyle(
@@ -32,15 +33,15 @@ InputDecoration authInputDecoration(
       fontSize: Responsive.fontSize(context, 14),
       fontWeight: FontWeight.w600,
     ),
-    fillColor: const Color(0xFFFBFDFB),
+    fillColor: context.eco.inputFill,
     filled: true,
     suffixIcon: suffixIcon,
     contentPadding: EdgeInsets.symmetric(
       horizontal: Responsive.size(context, 18),
       vertical: Responsive.size(context, 16),
     ),
-    border: border(const Color(0xFF90D5B7), 1.6),
-    enabledBorder: border(const Color(0xFF90D5B7), 1.6),
+    border: border(context.eco.inputBorder, 1.6),
+    enabledBorder: border(context.eco.inputBorder, 1.6),
     focusedBorder: border(const Color(0xFF2E8B57), 2.0),
     errorBorder: border(Colors.red, 1.6),
     focusedErrorBorder: border(Colors.red, 2.0),

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/announcement_repository.dart';
 import 'release_update_dialog.dart';
@@ -306,23 +307,23 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                               vertical: 7,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.mintLight,
+                              color: context.eco.mintLight,
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.notifications_outlined,
                                   size: 16,
-                                  color: AppColors.primaryGreen,
+                                  color: context.eco.accent,
                                 ),
                                 SizedBox(width: 6),
                                 Text(
                                   'Notification',
                                   maxLines: 1,
                                   style: TextStyle(
-                                    color: AppColors.forestDark,
+                                    color: context.eco.greenInk,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -336,7 +337,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                               vertical: 7,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.surfaceMuted,
+                              color: context.eco.surfaceMuted,
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: const Row(
@@ -372,14 +373,14 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceMuted,
+                          color: context.eco.surfaceMuted,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Row(
                           children: [
                             CircleAvatar(
-                              backgroundColor: AppColors.mintSoft,
-                              foregroundColor: AppColors.forestDark,
+                              backgroundColor: context.eco.mintSoft,
+                              foregroundColor: context.eco.greenInk,
                               child: Icon(
                                 item.isUpdate
                                     ? Icons.system_update_alt
@@ -407,7 +408,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                                         : 'Announcement',
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
-                                          color: AppColors.textSecondary,
+                                          color: context.eco.textSecondary,
                                         ),
                                   ),
                                 ],
@@ -418,7 +419,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                               _formatPublishedAt(item.publishedAt),
                               textAlign: TextAlign.end,
                               style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(color: AppColors.textSecondary),
+                                  ?.copyWith(color: context.eco.textSecondary),
                             ),
                           ],
                         ),
@@ -427,7 +428,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                       Text(
                         item.title,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: AppColors.textPrimary,
+                          color: context.eco.textPrimary,
                           fontWeight: FontWeight.w800,
                           height: 1.25,
                         ),
@@ -436,14 +437,14 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                       SelectableText(
                         item.message,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textSecondary,
+                          color: context.eco.textSecondary,
                           height: 1.55,
                         ),
                       ),
                       if (link != null) ...[
                         const SizedBox(height: 20),
                         Material(
-                          color: AppColors.surfaceMuted,
+                          color: context.eco.surfaceMuted,
                           borderRadius: BorderRadius.circular(16),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(16),
@@ -460,7 +461,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: AppColors.cardBorder),
+                                border: Border.all(color: context.eco.cardBorder),
                               ),
                               child: Row(
                                 children: [
@@ -468,14 +469,14 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                                     width: 42,
                                     height: 42,
                                     decoration: BoxDecoration(
-                                      color: AppColors.mintLight,
+                                      color: context.eco.mintLight,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Icon(
                                       item.isUpdate
                                           ? Icons.android
                                           : Icons.link,
-                                      color: AppColors.primaryGreen,
+                                      color: context.eco.accent,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -510,16 +511,16 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                                               .textTheme
                                               .bodySmall
                                               ?.copyWith(
-                                                color: AppColors.textSecondary,
+                                                color: context.eco.textSecondary,
                                               ),
                                         ),
                                       ],
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Icon(
+                                  Icon(
                                     Icons.open_in_new,
-                                    color: AppColors.textSecondary,
+                                    color: context.eco.textSecondary,
                                   ),
                                 ],
                               ),
@@ -534,15 +535,15 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                           vertical: 11,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.mintLight.withValues(alpha: 0.65),
+                          color: context.eco.mintLight.withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.info_outline,
                               size: 18,
-                              color: AppColors.textSecondary,
+                              color: context.eco.textSecondary,
                             ),
                             const SizedBox(width: 9),
                             Expanded(
@@ -551,7 +552,7 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
                                     ? 'App update information'
                                     : 'Announcement from ${item.source}',
                                 style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: AppColors.textSecondary),
+                                    ?.copyWith(color: context.eco.textSecondary),
                               ),
                             ),
                           ],

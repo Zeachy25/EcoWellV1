@@ -16,6 +16,9 @@ Build: `flutter build apk --debug` (or `flutter run -d <device-id>`). Write the 
 | 8 | Open the AI coach bubble and send "Hi". | A short reply arrives within a few seconds. | |
 | 9 | Turn on airplane mode. Start and finish a visit. | The offline strip is shown. The result screen says the visit will sync when you are back online. | |
 | 10 | Turn airplane mode off and wait about 30 seconds. | The offline visit appears in your visit history and on the dashboard. | |
+| 11 | Settings → Appearance → Theme: pick Dark, then Light. Close the app fully and open it again after each choice. | The theme changes at once. After a restart the app opens straight in the chosen theme, with no flash of the other one. | |
+| 12 | Pick System default. Switch the phone's dark mode on and off in Android settings. | The app follows the phone each time without a restart. | |
+| 13 | In Dark mode, open Home, Dashboard, a place's details, a visit result, the streak popup, Explore (feed, a profile, My Day), the AI coach, Announcements, Weather, a Quick Run and Settings. Log out and look at Login and Register. | Every card, text and icon is readable. No white card shows dark-mode text on it. Green text and icons are easy to read. The status bar icons are visible. | |
 
 ## Results
 

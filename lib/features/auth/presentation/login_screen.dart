@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
@@ -66,12 +67,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final fieldTextStyle = TextStyle(
-      color: const Color(0xFF112217),
+      color: context.eco.textPrimary,
       fontSize: Responsive.fontSize(context, 15),
     );
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.eco.surface,
       body: OrganicBackgroundCircles(
         child: SafeArea(
           child: Center(
@@ -109,7 +110,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: TextStyle(
                           fontSize: Responsive.fontSize(context, 20),
                           fontWeight: FontWeight.w800,
-                          color: const Color(0xFF112217),
+                          color: context.eco.textPrimary,
                           height: 1.3,
                         ),
                       ),
@@ -139,7 +140,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscure ? Icons.visibility : Icons.visibility_off,
-                            color: const Color(0xFF62776A),
+                            color: context.eco.textSecondary,
                           ),
                           onPressed: () => setState(() => _obscure = !_obscure),
                         ),
@@ -164,7 +165,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             style: TextStyle(
                               fontSize: Responsive.fontSize(context, 12),
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF112217),
+                              color: context.eco.textPrimary,
                             ),
                           ),
                         ),
@@ -200,7 +201,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             style: TextStyle(
                               fontSize: Responsive.fontSize(context, 13),
                               fontWeight: FontWeight.w500,
-                              color: const Color(0xFF778D80),
+                              color: context.eco.textTertiary,
                             ),
                           ),
                         ),
@@ -222,11 +223,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       width: double.infinity,
                       height: Responsive.size(context, 54),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.eco.surface,
                         borderRadius: BorderRadius.circular(
                           Responsive.radius(context, 14),
                         ),
-                        border: Border.all(color: const Color(0xFFD6E8DF)),
+                        border: Border.all(color: context.eco.cardBorder),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.06),
@@ -287,7 +288,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                             15,
                                           ),
                                           fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF112217),
+                                          color: context.eco.textPrimary,
                                         ),
                                       ),
                                     ],
@@ -308,7 +309,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           style: TextStyle(
                             fontSize: Responsive.fontSize(context, 14),
                             fontWeight: FontWeight.w600,
-                            color: const Color(0xFF112217),
+                            color: context.eco.textPrimary,
                           ),
                         ),
                         GestureDetector(

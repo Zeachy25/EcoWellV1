@@ -32,7 +32,14 @@ class RunListTile extends StatelessWidget {
           backgroundColor: scheme.primaryContainer,
           child: Icon(record.type.icon, color: scheme.primary),
         ),
-        title: Text(record.type.label),
+        title: Text(
+          record.feeling == null
+              ? record.displayTitle
+              : '${record.displayTitle}  '
+                    '${runFeelingEmojis[record.feeling! - 1]}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(subtitle, style: textTheme.bodySmall),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,

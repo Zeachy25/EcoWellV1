@@ -10,6 +10,8 @@ import '../../../core/audio/audio_assets.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
+import '../../../core/theme/status_bar.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/ecowell_logo.dart';
@@ -23,6 +25,7 @@ import '../../community/presentation/suggested_users_section.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
+import '../../map/domain/place_search.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
 import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
@@ -494,174 +497,177 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final headerHeight = _headerHeight ?? _estimateHeaderHeight(context);
     final extraGreen = searching ? 0.0 : bannerH * 0.45;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      resizeToAvoidBottomInset: false,
-      body: PopScope(
-        canPop: _query.trim().isEmpty,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _query.trim().isNotEmpty) {
-            homeSearchQuery.value = '';
-            FocusManager.instance.primaryFocus?.unfocus();
-          }
-        },
-        child: Stack(
-          children: [
-            // Green header background. It retracts toward the search bar as
-            // the user scrolls and grows back when they return to the top.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _scrollOffset,
-                builder: (context, offset, _) {
-                  final collapse = extraGreen <= 0
-                      ? 0.0
-                      : (offset / extraGreen).clamp(0.0, 1.0);
-                  return Container(
-                    height: headerHeight + extraGreen * (1 - collapse),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF1B4D36), Color(0xFF143D2B)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                      borderRadius: BorderRadius.vertical(
-                        bottom: Radius.circular(28),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            // Content starts right below the fixed header, so it slides under
-            // the bar instead of painting over it.
-            Positioned(
-              top: headerHeight,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: RefreshIndicator(
-                color: AppColors.primaryGreen,
-                onRefresh: refresh,
-                child: SingleChildScrollView(
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!searching)
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: pad),
-                          child: const HeroBanner(),
+    return StatusBarStyle(
+      darkBackground: true,
+      child: Scaffold(
+        backgroundColor: context.eco.background,
+        resizeToAvoidBottomInset: false,
+        body: PopScope(
+          canPop: _query.trim().isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _query.trim().isNotEmpty) {
+              homeSearchQuery.value = '';
+              FocusManager.instance.primaryFocus?.unfocus();
+            }
+          },
+          child: Stack(
+            children: [
+              // Green header background. It retracts toward the search bar as
+              // the user scrolls and grows back when they return to the top.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _scrollOffset,
+                  builder: (context, offset, _) {
+                    final collapse = extraGreen <= 0
+                        ? 0.0
+                        : (offset / extraGreen).clamp(0.0, 1.0);
+                    return Container(
+                      height: headerHeight + extraGreen * (1 - collapse),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF1B4D36), Color(0xFF143D2B)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                         ),
-                      if (searching)
-                        _searchLoading
-                            ? Padding(
-                                padding: _pad(context).copyWith(top: 16),
-                                child: const _PlaceSkeleton(),
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.only(top: 16),
-                                child: _PlacesSection(
-                                  searchQuery: _debouncedQuery,
-                                  searchResults: true,
-                                ),
-                              )
-                      else ...[
-                        SizedBox(height: Responsive.size(context, 16)),
-                        if (profileFailed) ...[
+                        borderRadius: BorderRadius.vertical(
+                          bottom: Radius.circular(28),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              // Content starts right below the fixed header, so it slides under
+              // the bar instead of painting over it.
+              Positioned(
+                top: headerHeight,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: RefreshIndicator(
+                  color: AppColors.primaryGreen,
+                  onRefresh: refresh,
+                  child: SingleChildScrollView(
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!searching)
                           Padding(
-                            padding: _pad(context),
-                            child: _OfflineBanner(onRetry: retry),
+                            padding: EdgeInsets.symmetric(horizontal: pad),
+                            child: const HeroBanner(),
                           ),
+                        if (searching)
+                          _searchLoading
+                              ? Padding(
+                                  padding: _pad(context).copyWith(top: 16),
+                                  child: const _PlaceSkeleton(),
+                                )
+                              : Padding(
+                                  padding: const EdgeInsets.only(top: 16),
+                                  child: _PlacesSection(
+                                    searchQuery: _debouncedQuery,
+                                    searchResults: true,
+                                  ),
+                                )
+                        else ...[
                           SizedBox(height: Responsive.size(context, 16)),
-                        ],
-                        // A visit in progress is the most urgent thing on
-                        // Home, so it comes before the streak.
-                        if (active != null) ...[
-                          Padding(
-                            padding: _pad(context),
-                            child: ActiveVisitCard(
-                              placeName: active.placeName,
-                              onTap: () => _resume(context, ref, active),
+                          if (profileFailed) ...[
+                            Padding(
+                              padding: _pad(context),
+                              child: _OfflineBanner(onRetry: retry),
                             ),
-                          ),
-                          SizedBox(height: Responsive.size(context, 12)),
-                        ],
-                        // Streak row. Tap it for the streak pop-up.
-                        if (p != null)
-                          Padding(
-                            padding: _pad(context),
-                            child: _StreakRow(
-                              streak: shownStreak(streakStatus, serverStreak),
-                              status: streakStatus,
-                              timeLeft: leftText,
-                              onTap: () => _openStreak(
-                                streak: serverStreak,
-                                status: streakStatus,
-                                longest: longest,
-                                lastVisit: lastVisit,
+                            SizedBox(height: Responsive.size(context, 16)),
+                          ],
+                          // A visit in progress is the most urgent thing on
+                          // Home, so it comes before the streak.
+                          if (active != null) ...[
+                            Padding(
+                              padding: _pad(context),
+                              child: ActiveVisitCard(
+                                placeName: active.placeName,
+                                onTap: () => _resume(context, ref, active),
                               ),
                             ),
-                          )
-                        else if (!profileFailed)
+                            SizedBox(height: Responsive.size(context, 12)),
+                          ],
+                          // Streak row. Tap it for the streak pop-up.
+                          if (p != null)
+                            Padding(
+                              padding: _pad(context),
+                              child: _StreakRow(
+                                streak: shownStreak(streakStatus, serverStreak),
+                                status: streakStatus,
+                                timeLeft: leftText,
+                                onTap: () => _openStreak(
+                                  streak: serverStreak,
+                                  status: streakStatus,
+                                  longest: longest,
+                                  lastVisit: lastVisit,
+                                ),
+                              ),
+                            )
+                          else if (!profileFailed)
+                            Padding(
+                              padding: _pad(context),
+                              child: _LoadingBar(
+                                height: Responsive.size(context, 56),
+                              ),
+                            ),
+                          SizedBox(height: Responsive.size(context, 12)),
                           Padding(
                             padding: _pad(context),
-                            child: _LoadingBar(
-                              height: Responsive.size(context, 56),
+                            child: const WeatherCard(),
+                          ),
+                          SizedBox(height: Responsive.size(context, 24)),
+                          Padding(
+                            padding: _pad(context),
+                            child: const SuggestedUsersSection(
+                              title: 'Who to Follow',
                             ),
                           ),
-                        SizedBox(height: Responsive.size(context, 12)),
-                        Padding(
-                          padding: _pad(context),
-                          child: const WeatherCard(),
-                        ),
-                        SizedBox(height: Responsive.size(context, 24)),
-                        Padding(
-                          padding: _pad(context),
-                          child: const SuggestedUsersSection(
-                            title: 'Who to Follow',
+                          SizedBox(height: Responsive.size(context, 24)),
+                          const _SectionHeader(
+                            title: 'Calm places for you',
+                            subtitle:
+                                'Ranked by wellness score. Explore nearby spots '
+                                'to relax, stay active, and recharge.',
                           ),
-                        ),
-                        SizedBox(height: Responsive.size(context, 24)),
-                        const _SectionHeader(
-                          title: 'Calm places for you',
-                          subtitle:
-                              'Ranked by wellness score. Explore nearby spots '
-                              'to relax, stay active, and recharge.',
-                        ),
-                        SizedBox(height: Responsive.size(context, 14)),
-                        const _PlacesSection(),
-                        // Room for the bottom bar and the + button.
-                        SizedBox(height: Responsive.size(context, 96)),
+                          SizedBox(height: Responsive.size(context, 14)),
+                          const _PlacesSection(),
+                          // Room for the bottom bar and the + button.
+                          SizedBox(height: Responsive.size(context, 96)),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
 
-            // Fixed top bar + greeting + search bar.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _Header(
-                key: _headerKey,
-                name: name,
-                onSpeak: _speakGreeting,
-                onProfile: userId.isEmpty
-                    ? null
-                    : () => context.push('/u/$userId'),
+              // Fixed top bar + greeting + search bar.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _Header(
+                  key: _headerKey,
+                  name: name,
+                  onSpeak: _speakGreeting,
+                  onProfile: userId.isEmpty
+                      ? null
+                      : () => context.push('/u/$userId'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

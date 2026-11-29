@@ -392,6 +392,60 @@ Your privacy text promises this, and the Data Privacy Act gives users the right 
 
 **Suggested order inside this phase:** 10.8 and 10.9 (settings and delete account), then 10.4 (crisis contacts), 10.2 and 10.1 (consent, then AI summary), 10.3 (PDF), 10.5 (notifications), 10.6 (encryption), then the rest.
 
+## Phase 11 · Appearance and dark mode (branch: `fix/bugs`)
+
+**Goal:** a consistent dark theme across the main app. The app follows the system setting by default, and Settings → Appearance lets the user choose System default, Light or Dark. The choice is saved on the device and survives a restart.
+
+**Rule for all new UI:** read colours from `Theme.of(context).colorScheme` or `context.eco` (`core/theme/eco_colors.dart`). Use `AppColors` constants only for brand and accent colours that work in both modes (primaryGreen, mintGreen, forestDark, streakOrange, score colours, gradients, textOnDark). Never use a fixed light colour for a page, card, border or body text.
+
+### 11.1 Foundation (S) ☑
+
+- ☑ `core/theme.dart`: `buildLightTheme()` and `buildDarkTheme()` share one `_buildTheme()` (same seed, input and button styles). The light theme looks the same as before. The dark theme uses deep forest greens (`#0F1A14` background) instead of pure black.
+- ☑ `core/theme/eco_colors.dart`: `EcoColors` `ThemeExtension` with light and dark values for background, surface, surfaceMuted, cardBorder, inputFill, inputBorder, the three text colours, mintLight, mintSoft, orangeLight, and a `cardShadow`. Read with `context.eco`; `context.isDarkMode` is also there. The light values are the existing `AppColors` constants.
+- ☑ `core/theme/theme_mode.dart`: `ThemeModeStorage` (shared_preferences key `appearance.themeMode`; unknown or missing means system) and `themeModeProvider` (`ThemeModeController.set()` applies the mode at once, then saves). `main.dart` loads the saved mode before `runApp` and passes it in through `initialThemeModeProvider`, so the app never opens in the wrong theme. It is a device preference, so sign-out keeps it.
+- ☑ `MaterialApp.router` sets `theme`, `darkTheme` and `themeMode`.
+- ☑ Settings: an **Appearance** section with a Theme tile; tapping it opens a bottom sheet with System default, Light and Dark.
+- ☑ Tests: `test/theme_mode_test.dart` (default, parsing, save and load, provider start value, set and persist, both themes carry the right `EcoColors`, `context.eco` follows the mode).
+
+### 11.2 Theme-aware palette migration (L) ☑
+
+- ☑ Replace `AppColors.{background, surface, surfaceMuted, cardBorder, inputFill, inputBorder, textPrimary, textSecondary, textTertiary, mintLight, mintSoft, orangeLight}` with `context.eco.<same>`. Done: 295 uses in 41 files. 82 enclosing `const`s removed (a bracket-matching script at each `invalid_constant` the analyzer reported); `_statusLine` (record run panels) and `_avatar` (My Day row) now take a `BuildContext`; `SkeletonStyle`, `AppLinearProgress.backgroundColor` and the share sheet's `_inputBorder` take nullable colours that fall back to `context.eco`; the weather screen's top-level colour constants are gone. Light mode looks the same, since `EcoColors.light` holds the old values.
+- ☑ Remove those constants from `AppColors` (only brand and accent colours are left), so a fixed light colour no longer compiles. Their values now live only in `EcoColors.light`.
+- ☑ `AppShadows.card` on cards (post card, dashboard card, skeletons) replaced with `context.eco.cardShadow` (same 6% black in light, 30% in dark).
+- ☑ `AppColors.heroCardGradient` (location hero fallback) uses a mintSoft to mintLight gradient in dark mode.
+
+### 11.3 Hard-coded colours, screen by screen (L) ◐
+
+Rule used: keep a fixed colour when it sits on a photo, a gradient or a dark brand card (white text on the green header, weather card, active visit card, bottom nav; My Day create/picker/viewer, which are dark by design; streak flame and confetti; the white buttons on the green onboarding card). Switch to `context.eco` when it is a page or card background, a tint, or text on one.
+
+New `EcoColors` entries (each with a light and a dark value) so screens do not branch on the mode: `greenInk`/`greenInkSoft` (the old forestDark/forestMid as text and icons), `infoLight`/`infoText`, `errorLight`/`errorText`, `warningText`, `pinkLight`.
+
+- ☑ Shell and bottom nav: only white on the dark nav gradient; nothing to change.
+- ☑ Home: header, search bar, weather card and active visit card are white on dark green, kept. Comment icon on place cards uses `greenInk`.
+- ☑ Dashboard: card shadow; the ring is white on the dark score card, kept.
+- ☑ Community: avatar rings, the My Day "+" ring and the round camera buttons use `surface`; chips and composer icons use `greenInkSoft`.
+- ☑ Streak popups: the week card was white with theme text (unreadable in dark); now `surface`, with `surfaceMuted`/`mintLight` day circles, `inputBorder`, `cardBorder` divider and `textSecondary`.
+- ☑ Activities: the lungs icon circle uses `pinkLight`.
+- ☑ Auth and onboarding: page and app bar use `surface`; text, input fill and borders use the theme; the mint background circles have a dimmer dark version (light keeps the original pastel). Green titles and the Google red are kept.
+- ☑ Announcements (filter chips, unread rows, icons), release dialog (titles, error box), AI chat (error banner, consent card), location details and weather titles, run status line (GPS info, weak-signal and location-off pills).
+- ☑ PDF export stays light: it does not read `Theme.of` or `context.eco`.
+- ☑ Green text and icons: new `EcoColors.accent` (primaryGreen in light, mintGreen in dark, so about 5.8:1 on dark cards instead of 3:1). Used for green text and icons in AI chat, announcements, share preview and sheet, dashboard (Quick Runs link, reduction values, trends), home place pins and the weather screen. Filled green buttons keep `AppColors.primaryGreen` with white text. ☐ Still to do: `map/` and `runs/` (left alone while those screens are being reworked; `map_place_views.dart` already switches green by mode).
+- ☑ Status bar icons: `core/theme/status_bar.dart` (`statusBarStyle()`, `StatusBarStyle`). `MaterialApp.builder` sets a default that follows the app theme, since the Android window theme follows the phone, not the Appearance choice. Fixed light icons on Home and Dashboard (green header), My Day create and viewer, and the image viewer; fixed dark icons on the Map (the map stays light until 11.5). The run recorder uses light icons on its save screen in dark mode. AppBars set their own. Check on the phone with smoke-test step 13.
+
+### 11.4 Checks (S) ◐
+
+- ☑ `test/dark_mode_screens_test.dart`: onboarding, offline strip, visit result and three skeletons build in light and dark on a phone-sized screen; onboarding uses the dark surface.
+- ☑ `flutter analyze` clean and `flutter test -j 1` green (192 tests; status bar and accent checks in `theme_mode_test.dart`).
+- ☑ `docs/smoke-test.md` steps 11 to 13: switch and restart, follow the phone on System, and a dark-mode walk through every main screen.
+- ☐ Walk every main screen in dark mode on a real phone.
+
+### 11.5 Later (deferred)
+
+- ☐ Dark Google Maps style (`assets/map/dark_style.json`, applied in `onMapCreated` on the map and navigation screens).
+- ☐ Dark Android launch background (`res/values-night/styles.xml`) so the splash does not flash white.
+
+**Done when:** every main screen reads well in both modes on a real phone, no page or card uses a fixed light colour, and the theme choice survives a restart.
+
 ## Suggested schedule
 
 | When | Phases | Why this order |
@@ -419,6 +473,7 @@ If time is tight before the defense, the minimum set is Phases 0, 1, 2, 3, and 4
 - ☐ Phase 9 Release
 
 * ☐ Phase 10 Chapter 3 gaps
+* ◐ Phase 11 Appearance and dark mode (11.1 to 11.3 done in code, accent for map and runs left; 11.4 phone walk-through open; maps and splash deferred)
 
 ## Things to send me
 

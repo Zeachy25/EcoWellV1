@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../community/data/community_repository.dart';
@@ -253,11 +254,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     final online = ref.watch(isOnlineProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       appBar: AppBar(
         title: const Text('Explore'),
         centerTitle: false,
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
@@ -433,7 +434,7 @@ class _OfflineFeedNote extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.orangeLight,
+        color: context.eco.orangeLight,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: AppColors.streakOrange.withValues(alpha: 0.4),

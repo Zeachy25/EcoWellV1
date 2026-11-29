@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
@@ -83,15 +84,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final fieldTextStyle = TextStyle(
-      color: const Color(0xFF112217),
+      color: context.eco.textPrimary,
       fontSize: Responsive.fontSize(context, 15),
     );
     final gap = SizedBox(height: Responsive.size(context, 18));
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.eco.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: context.eco.surface,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
@@ -147,9 +148,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     decoration: authInputDecoration(
                       context,
                       'Birthdate',
-                      suffixIcon: const Icon(
+                      suffixIcon: Icon(
                         Icons.calendar_today,
-                        color: Color(0xFF62776A),
+                        color: context.eco.textSecondary,
                       ),
                       helperText: 'EcoWell is for users aged 18 to 60',
                     ),
@@ -174,7 +175,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscure ? Icons.visibility : Icons.visibility_off,
-                          color: const Color(0xFF62776A),
+                          color: context.eco.textSecondary,
                         ),
                         onPressed: () => setState(() => _obscure = !_obscure),
                       ),

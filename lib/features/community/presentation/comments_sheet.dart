@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/community_repository.dart';
@@ -331,9 +332,9 @@ class _CommentRow extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       timeAgo(c.createdAt),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.textSecondary,
+                        color: context.eco.textSecondary,
                       ),
                     ),
                   ],
@@ -348,10 +349,10 @@ class _CommentRow extends StatelessWidget {
               tooltip: 'Delete',
               visualDensity: VisualDensity.compact,
               onPressed: () => onDelete(c),
-              icon: const Icon(
+              icon: Icon(
                 Icons.delete_outline,
                 size: 20,
-                color: AppColors.textSecondary,
+                color: context.eco.textSecondary,
               ),
             ),
         ],

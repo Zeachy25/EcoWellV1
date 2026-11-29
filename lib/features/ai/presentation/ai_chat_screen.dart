@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../activities/data/activity_repository.dart';
@@ -161,10 +162,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     });
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: context.eco.surface,
+        foregroundColor: context.eco.textPrimary,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: const _ChatTitle(),
@@ -237,7 +238,7 @@ class _ChatTitle extends StatelessWidget {
               'Your wellness companion',
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+              ).textTheme.bodySmall?.copyWith(color: context.eco.textSecondary),
             ),
           ],
         ),
@@ -262,7 +263,7 @@ class _AiAvatar extends StatelessWidget {
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => Icon(
         Icons.auto_awesome,
-        color: AppColors.primaryGreen,
+        color: context.eco.accent,
         size: size * 0.6,
       ),
     );
@@ -305,22 +306,22 @@ class _DisclaimerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: AppColors.mintLight,
+      color: context.eco.mintLight,
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.info_outline,
             size: 16,
-            color: AppColors.primaryGreen,
+            color: context.eco.accent,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               AiSafety.disclaimer,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.textSecondary,
+                color: context.eco.textSecondary,
                 height: 1.3,
               ),
             ),
@@ -341,7 +342,7 @@ class _ErrorBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: const Color(0xFFFFF1E8),
+      color: context.eco.orangeLight,
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
       child: Row(
         children: [
@@ -356,7 +357,7 @@ class _ErrorBar extends StatelessWidget {
               message,
               style: Theme.of(
                 context,
-              ).textTheme.bodySmall?.copyWith(color: AppColors.textPrimary),
+              ).textTheme.bodySmall?.copyWith(color: context.eco.textPrimary),
             ),
           ),
           IconButton(
@@ -401,7 +402,7 @@ class _EmptyChat extends StatelessWidget {
           'space. I can also suggest a breathing or grounding exercise.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: AppColors.textSecondary,
+            color: context.eco.textSecondary,
             height: 1.4,
           ),
         ),
@@ -440,14 +441,14 @@ class _MessageBubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         gradient: isUser ? AppColors.primaryButtonGradient : null,
-        color: isUser ? null : AppColors.surface,
+        color: isUser ? null : context.eco.surface,
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(16),
           topRight: const Radius.circular(16),
           bottomLeft: Radius.circular(isUser ? 16 : 4),
           bottomRight: Radius.circular(isUser ? 4 : 16),
         ),
-        border: isUser ? null : Border.all(color: AppColors.cardBorder),
+        border: isUser ? null : Border.all(color: context.eco.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,7 +456,7 @@ class _MessageBubble extends StatelessWidget {
           Text(
             message.content,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: isUser ? Colors.white : AppColors.textPrimary,
+              color: isUser ? Colors.white : context.eco.textPrimary,
               height: 1.4,
             ),
           ),
@@ -486,7 +487,7 @@ class _MessageBubble extends StatelessWidget {
             Text(
               'Local suggestion',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppColors.textTertiary,
+                color: context.eco.textTertiary,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -525,9 +526,9 @@ class _TypingBubble extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: context.eco.surface,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.eco.cardBorder),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -541,7 +542,7 @@ class _TypingBubble extends StatelessWidget {
                 Text(
                   'Thinking…',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.textSecondary,
+                    color: context.eco.textSecondary,
                   ),
                 ),
               ],
@@ -575,9 +576,9 @@ class _CrisisCard extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF4ED),
+        color: context.eco.orangeLight,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFFD8C2)),
+        border: Border.all(color: AppColors.streakOrange.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -601,7 +602,7 @@ class _CrisisCard extends StatelessWidget {
             'If you are in danger, call 911. You can also reach a crisis '
             'hotline below.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
+              color: context.eco.textSecondary,
               height: 1.35,
             ),
           ),
@@ -640,9 +641,9 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.cardBorder)),
+      decoration: BoxDecoration(
+        color: context.eco.surface,
+        border: Border(top: BorderSide(color: context.eco.cardBorder)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: SafeArea(
@@ -660,18 +661,18 @@ class _Composer extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: 'Ask about stress, sleep, or a nearby place…',
                   filled: true,
-                  fillColor: AppColors.inputFill,
+                  fillColor: context.eco.inputFill,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(24),
-                    borderSide: const BorderSide(color: AppColors.inputBorder),
+                    borderSide: BorderSide(color: context.eco.inputBorder),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(24),
-                    borderSide: const BorderSide(color: AppColors.inputBorder),
+                    borderSide: BorderSide(color: context.eco.inputBorder),
                   ),
                 ),
               ),

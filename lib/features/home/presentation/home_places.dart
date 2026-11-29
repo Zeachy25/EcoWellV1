@@ -160,7 +160,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 widget.searchResults
                     ? 'We couldn’t load places. Please try again.'
                     : 'Could not load places.',
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: context.eco.textSecondary),
               ),
             ),
             TextButton(
@@ -173,13 +173,10 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
       data: (spaces) {
         final q = widget.searchQuery.trim().toLowerCase();
         final searching = widget.searchResults && q.isNotEmpty;
-        final filtered = spaces.where((space) {
-          if (!searching) return true;
-          return space.name.toLowerCase().contains(q) ||
-              space.categoryLabel.toLowerCase().contains(q) ||
-              (space.address?.toLowerCase().contains(q) ?? false) ||
-              (space.description?.toLowerCase().contains(q) ?? false);
-        });
+        // Same matching rule as the Map screen's search.
+        final filtered = searching
+            ? filterPlaces(spaces, query: q)
+            : spaces;
         final matches = searching
             ? filtered.toList()
             : filtered.take(5).toList();
@@ -194,7 +191,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 Icon(
                   searching ? Icons.search_off : Icons.park_outlined,
                   size: 44,
-                  color: AppColors.textTertiary,
+                  color: context.eco.textTertiary,
                 ),
                 SizedBox(height: Responsive.size(context, 10)),
                 Text(
@@ -205,15 +202,15 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: Responsive.fontSize(context, 14),
-                    color: AppColors.textPrimary,
+                    color: context.eco.textPrimary,
                   ),
                 ),
                 if (searching) ...[
                   SizedBox(height: Responsive.size(context, 4)),
-                  const Text(
+                  Text(
                     'Try a place name, category, or address.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: context.eco.textSecondary),
                   ),
                 ],
               ],
@@ -236,7 +233,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: Responsive.fontSize(context, 13),
-                  color: AppColors.textSecondary,
+                  color: context.eco.textSecondary,
                 ),
               ),
             ),
@@ -252,7 +249,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 _placeSocial.isNotEmpty
                     ? 'Showing saved like and comment counts. Connect to update them.'
                     : 'Location likes and comments could not load. Check your connection and Supabase setup.',
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: context.eco.textSecondary),
               ),
             ),
           for (final s in matches)
@@ -335,9 +332,9 @@ class _PlaceCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: context.eco.surface,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.cardBorder),
+          border: Border.all(color: context.eco.cardBorder),
           boxShadow: [
             BoxShadow(
               color: const Color(0xFF143D2B).withValues(alpha: 0.07),
@@ -394,7 +391,7 @@ class _PlaceCard extends StatelessWidget {
                                   rating!,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
+                                    color: context.eco.textPrimary,
                                     fontSize: Responsive.fontSize(context, 12),
                                   ),
                                 ),
@@ -402,7 +399,7 @@ class _PlaceCard extends StatelessWidget {
                                 Text(
                                   'Quiet Score',
                                   style: TextStyle(
-                                    color: AppColors.textSecondary,
+                                    color: context.eco.textSecondary,
                                     fontSize: Responsive.fontSize(
                                       context,
                                       10.5,
@@ -435,15 +432,15 @@ class _PlaceCard extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: Responsive.fontSize(context, 16),
-                      color: AppColors.textPrimary,
+                      color: context.eco.textPrimary,
                     ),
                   ),
                   SizedBox(height: Responsive.size(context, 3)),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.location_on_outlined,
-                        color: AppColors.primaryGreen,
+                        color: context.eco.accent,
                         size: 15,
                       ),
                       const SizedBox(width: 3),
@@ -453,7 +450,7 @@ class _PlaceCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: AppColors.textSecondary,
+                            color: context.eco.textSecondary,
                             fontSize: Responsive.fontSize(context, 12),
                           ),
                         ),
@@ -503,9 +500,9 @@ class _PlaceCard extends StatelessWidget {
                         tooltip: 'Comments',
                         onPressed: onComments,
                         count: social.commentCount,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.chat_bubble_outline,
-                          color: AppColors.forestDark,
+                          color: context.eco.greenInk,
                           size: 21,
                         ),
                       ),
@@ -517,9 +514,9 @@ class _PlaceCard extends StatelessWidget {
                       child: IconButton(
                         tooltip: 'Share place',
                         onPressed: onShare,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.share_outlined,
-                          color: AppColors.forestDark,
+                          color: context.eco.greenInk,
                           size: 21,
                         ),
                       ),
@@ -556,7 +553,7 @@ class _CardAction extends StatelessWidget {
         icon: icon,
         label: Text('$count'),
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
+          foregroundColor: context.eco.textPrimary,
           minimumSize: const Size(48, 44),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),

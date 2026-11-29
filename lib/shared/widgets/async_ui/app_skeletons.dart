@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import 'skeleton.dart';
 
@@ -128,7 +128,7 @@ class MapLoadingView extends StatelessWidget {
         Expanded(
           flex: 5,
           child: Container(
-            color: AppColors.mintLight,
+            color: context.eco.mintLight,
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -142,7 +142,7 @@ class MapLoadingView extends StatelessWidget {
                   Text(
                     'Finding calm places near you…',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.textSecondary,
+                      color: context.eco.textSecondary,
                     ),
                   ),
                 ],
@@ -153,10 +153,10 @@ class MapLoadingView extends StatelessWidget {
         Expanded(
           flex: 4,
           child: Container(
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
+            decoration: BoxDecoration(
+              color: context.eco.surface,
               borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              border: Border(top: BorderSide(color: AppColors.cardBorder)),
+              border: Border(top: BorderSide(color: context.eco.cardBorder)),
             ),
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -185,10 +185,10 @@ class PlaceCardSkeleton extends StatelessWidget {
     return Container(
       margin: EdgeInsets.only(bottom: Responsive.size(context, 14)),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(Responsive.radius(context, 20)),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: AppShadows.card,
+        border: Border.all(color: context.eco.cardBorder),
+        boxShadow: context.eco.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,10 +244,10 @@ class PostCardSkeleton extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: AppShadows.card,
+        border: Border.all(color: context.eco.cardBorder),
+        boxShadow: context.eco.cardShadow,
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -458,9 +458,9 @@ class NotificationSkeleton extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       child: const Row(
         children: [
@@ -493,9 +493,9 @@ class ListTileSkeleton extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       child: const Row(
         children: [

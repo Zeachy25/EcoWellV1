@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config.dart';
 import '../../../core/logger.dart';
+import '../../../core/theme/theme_mode.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../../ai/data/ai_consent_repository.dart';
@@ -33,6 +34,8 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('Change password'),
             onTap: () => _changePassword(context, ref),
           ),
+          const _Header('Appearance'),
+          const _ThemeModeTile(),
           const _Header('Reminders'),
           const _ReminderSettings(),
           const _Header('AI features'),
@@ -180,6 +183,55 @@ class _Header extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// System Default / Light / Dark. Applies at once and is saved on the device.
+class _ThemeModeTile extends ConsumerWidget {
+  const _ThemeModeTile();
+
+  static const _options = [
+    (ThemeMode.system, 'System default', Icons.brightness_auto_outlined),
+    (ThemeMode.light, 'Light', Icons.light_mode_outlined),
+    (ThemeMode.dark, 'Dark', Icons.dark_mode_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    final current = _options.firstWhere((o) => o.$1 == mode);
+    return ListTile(
+      leading: Icon(current.$3),
+      title: const Text('Theme'),
+      subtitle: Text(current.$2),
+      onTap: () => _pick(context, ref, mode),
+    );
+  }
+
+  Future<void> _pick(BuildContext context, WidgetRef ref, ThemeMode mode) async {
+    final controller = ref.read(themeModeProvider.notifier);
+    final picked = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: RadioGroup<ThemeMode>(
+          groupValue: mode,
+          onChanged: (m) => Navigator.pop(sheetContext, m),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (value, label, icon) in _options)
+                RadioListTile<ThemeMode>(
+                  value: value,
+                  title: Text(label),
+                  secondary: Icon(icon),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null) await controller.set(picked);
+  }
 }
 
 class _ReminderSettings extends ConsumerWidget {

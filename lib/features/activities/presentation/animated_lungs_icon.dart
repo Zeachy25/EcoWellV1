@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/eco_colors.dart';
+
 /// A small flat-style lungs icon (coral lobes, red airways, trachea with
 /// two bands) that slowly "breathes": the lobes swell and settle in a loop.
 class AnimatedLungsIcon extends StatefulWidget {
@@ -45,9 +47,9 @@ class _AnimatedLungsIconState extends State<AnimatedLungsIcon>
         width: widget.size,
         height: widget.size,
         padding: EdgeInsets.all(widget.size * .14),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Color(0xFFFFE9EC),
+          color: context.eco.pinkLight,
         ),
         child: RepaintBoundary(
           child: CustomPaint(painter: _LungsIconPainter(_e)),

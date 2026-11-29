@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 
 class AppProgressIndicator extends StatelessWidget {
   final double size;
@@ -77,7 +78,8 @@ class AppLoadingFooter extends StatelessWidget {
 class AppLinearProgress extends StatelessWidget {
   final double? value;
   final Color color;
-  final Color backgroundColor;
+  /// Null means the theme's mintLight.
+  final Color? backgroundColor;
   final double minHeight;
   final BorderRadius? borderRadius;
 
@@ -85,7 +87,7 @@ class AppLinearProgress extends StatelessWidget {
     super.key,
     this.value,
     this.color = AppColors.primaryGreen,
-    this.backgroundColor = AppColors.mintLight,
+    this.backgroundColor,
     this.minHeight = 7,
     this.borderRadius,
   });
@@ -96,7 +98,7 @@ class AppLinearProgress extends StatelessWidget {
       value: value,
       minHeight: minHeight,
       color: color,
-      backgroundColor: backgroundColor,
+      backgroundColor: backgroundColor ?? context.eco.mintLight,
       borderRadius: borderRadius ?? BorderRadius.circular(10),
     );
   }

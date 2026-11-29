@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 
 /// Round avatar: the photo if there is one, otherwise the first letter.
 class UserAvatar extends StatelessWidget {
@@ -47,7 +48,7 @@ class UserAvatar extends StatelessWidget {
       backgroundColor: AppColors.streakOrange,
       child: CircleAvatar(
         radius: radius + 1,
-        backgroundColor: Colors.white,
+        backgroundColor: context.eco.surface,
         child: inner,
       ),
     );

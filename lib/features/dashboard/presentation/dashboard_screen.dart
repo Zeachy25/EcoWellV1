@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
+import '../../../core/theme/status_bar.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../home/presentation/streak_status.dart';
@@ -34,39 +36,42 @@ class DashboardScreen extends ConsumerWidget {
 
     // No top SafeArea: the gradient hero draws under the status bar and pads
     // itself. Loading and error states add their own SafeArea.
-    return Scaffold(
-      body: async.when(
-        loading: () => const SafeArea(child: DashboardSkeleton()),
-        error: (e, _) {
-          logDebug('Dashboard error: $e');
-          return SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.cloud_off, size: 64),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Could not load your dashboard. '
-                      'Check your connection and try again.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: () => _refresh(ref),
-                      child: const Text('Try again'),
-                    ),
-                  ],
+    return StatusBarStyle(
+      darkBackground: true,
+      child: Scaffold(
+        body: async.when(
+          loading: () => const SafeArea(child: DashboardSkeleton()),
+          error: (e, _) {
+            logDebug('Dashboard error: $e');
+            return SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off, size: 64),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Could not load your dashboard. '
+                        'Check your connection and try again.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () => _refresh(ref),
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
-        data: (d) => RefreshIndicator(
-          onRefresh: () => _refresh(ref),
-          child: _Content(data: d),
+            );
+          },
+          data: (d) => RefreshIndicator(
+            onRefresh: () => _refresh(ref),
+            child: _Content(data: d),
+          ),
         ),
       ),
     );
@@ -175,18 +180,19 @@ class _Content extends StatelessWidget {
                 timeLeft: left == null ? null : formatTimeLeft(left),
               ),
               const SizedBox(height: 24),
-              DashboardCard(child: Padding(
+              DashboardCard(
+                child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Center(
+                      Center(
                         child: Text(
                           'Stress change by visit',
                           style: TextStyle(
                             fontFamily: 'serif',
                             fontSize: 20,
-                            color: AppColors.textPrimary,
+                            color: context.eco.textPrimary,
                           ),
                         ),
                       ),
@@ -271,10 +277,10 @@ class _SectionHeader extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'serif',
             fontSize: 20,
-            color: AppColors.textPrimary,
+            color: context.eco.textPrimary,
           ),
         ),
         ?trailing,
@@ -346,7 +352,9 @@ class _Hero extends StatelessWidget {
               const SizedBox(height: 28),
               Row(
                 children: [
-                  Expanded(child: _HeroStat(value: '$streak', label: 'DAY STREAK')),
+                  Expanded(
+                    child: _HeroStat(value: '$streak', label: 'DAY STREAK'),
+                  ),
                   Semantics(
                     label: 'Average stress reduction $avg',
                     child: ExcludeSemantics(
@@ -393,7 +401,9 @@ class _Hero extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Expanded(child: _HeroStat(value: outdoors, label: 'OUTDOORS')),
+                  Expanded(
+                    child: _HeroStat(value: outdoors, label: 'OUTDOORS'),
+                  ),
                 ],
               ),
               if (best != null) ...[
@@ -486,7 +496,8 @@ class _TotalsBars extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return DashboardCard(child: Padding(
+    return DashboardCard(
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
         child: Row(
           children: [
@@ -577,7 +588,8 @@ class _WeekCard extends StatelessWidget {
     final days = [for (var i = 0; i < 7; i++) monday.add(Duration(days: i))];
     final visitedCount = days.where(visitedDates.contains).length;
 
-    return DashboardCard(child: Padding(
+    return DashboardCard(
+      child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -706,7 +718,7 @@ class _RunsSection extends ConsumerWidget {
           trailing: TextButton(
             onPressed: () => context.push('/runs'),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.primaryGreen,
+              foregroundColor: context.eco.accent,
             ),
             child: const Text('See all'),
           ),
@@ -739,7 +751,8 @@ class _NoRunsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return DashboardCard(child: Padding(
+    return DashboardCard(
+      child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
@@ -767,7 +780,8 @@ class _NoVisitsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    return DashboardCard(child: Padding(
+    return DashboardCard(
+      child: Padding(
         padding: const EdgeInsets.all(20),
         child: Row(
           children: [
@@ -795,13 +809,13 @@ class _VisitTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = visit.reduction;
     final color = r > 0
-        ? AppColors.primaryGreen
-        : (r < 0 ? AppColors.scoreLow : AppColors.textTertiary);
+        ? context.eco.accent
+        : (r < 0 ? AppColors.scoreLow : context.eco.textTertiary);
     final bg = r > 0
-        ? AppColors.mintLight
+        ? context.eco.mintLight
         : (r < 0
               ? AppColors.scoreLow.withValues(alpha: 0.12)
-              : AppColors.surfaceMuted);
+              : context.eco.surfaceMuted);
     final d = visit.duration;
 
     final parts = [
@@ -837,18 +851,18 @@ class _VisitTile extends StatelessWidget {
                     visit.placeName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: context.eco.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     parts.join(' \u00b7 '),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: context.eco.textSecondary,
                     ),
                   ),
                 ],
@@ -868,9 +882,9 @@ class _VisitTile extends StatelessWidget {
                 ),
                 Text(
                   '${visit.preScore} \u2192 ${visit.postScore}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: AppColors.textSecondary,
+                    color: context.eco.textSecondary,
                   ),
                 ),
               ],

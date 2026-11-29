@@ -47,7 +47,7 @@ class _RoundCameraButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: context.eco.surface,
       shape: const CircleBorder(),
       elevation: 2,
       child: InkWell(
@@ -56,10 +56,10 @@ class _RoundCameraButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: const Icon(
+          child: Icon(
             Icons.camera_alt_outlined,
             size: 20,
-            color: AppColors.forestMid,
+            color: context.eco.greenInkSoft,
           ),
         ),
       ),
@@ -80,7 +80,7 @@ class _OfflineProfileNote extends StatelessWidget {
       ),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.orangeLight,
+        color: context.eco.orangeLight,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: AppColors.streakOrange.withValues(alpha: 0.4),

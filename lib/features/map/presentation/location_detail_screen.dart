@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/map_providers.dart';
@@ -63,12 +63,12 @@ class _LocationScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       appBar: AppBar(
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        foregroundColor: AppColors.forestDark,
+        foregroundColor: context.eco.greenInk,
         title: const Text('Location Details'),
       ),
       body: child,

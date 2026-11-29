@@ -1,7 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 
 class PostImageCollage extends StatelessWidget {
@@ -159,7 +159,7 @@ class _ImagePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.cardBorder,
+      color: context.eco.cardBorder,
       child: const Center(
         child: SizedBox(
           width: 20,
@@ -177,12 +177,12 @@ class _ImageError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.cardBorder,
-      child: const Center(
+      color: context.eco.cardBorder,
+      child: Center(
         child: Icon(
           Icons.broken_image_outlined,
           size: 32,
-          color: AppColors.textTertiary,
+          color: context.eco.textTertiary,
         ),
       ),
     );

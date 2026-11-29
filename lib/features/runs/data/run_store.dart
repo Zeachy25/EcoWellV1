@@ -65,10 +65,15 @@ class RunStore {
   Future<void> markSynced(String id) =>
       _table.update(id, {'status': RunStatus.synced.name});
 
-  /// The row with its path decrypted (older rows are plain already).
+  /// The row with its personal columns decrypted (older rows are plain
+  /// already).
   Future<Map<String, Object?>> _readable(Map<String, Object?> row) async => {
     ...row,
     'path': await _cipher.decryptOrNull(row['path'] as String?),
+    'description': await _cipher.decryptOrNull(row['description'] as String?),
+    'private_notes': await _cipher.decryptOrNull(
+      row['private_notes'] as String?,
+    ),
   };
 
   Future<Map<String, Object?>> _toRow(RunRecord r) async => {
@@ -83,6 +88,10 @@ class RunStore {
       jsonEncode([for (final p in r.path) p.toJson()]),
     ),
     'status': r.status.name,
+    'title': r.title,
+    'description': await _cipher.encryptOrNull(r.description),
+    'feeling': r.feeling,
+    'private_notes': await _cipher.encryptOrNull(r.privateNotes),
     'updated_at': DateTime.now().millisecondsSinceEpoch,
   };
 }

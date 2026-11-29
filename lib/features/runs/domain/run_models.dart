@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -89,6 +90,93 @@ int? paceSecondsPerKm(double distanceMeters, int durationSeconds) {
   return (durationSeconds / (distanceMeters / 1000)).round();
 }
 
+/// Straight-line metres between two GPS points (haversine). Pure Dart so
+/// the domain layer stays testable without the geolocator plugin.
+double metersBetween(double lat1, double lng1, double lat2, double lng2) {
+  const r = 6371000.0;
+  double rad(double d) => d * math.pi / 180;
+  final dLat = rad(lat2 - lat1);
+  final dLng = rad(lng2 - lng1);
+  final a =
+      math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(rad(lat1)) *
+          math.cos(rad(lat2)) *
+          math.sin(dLng / 2) *
+          math.sin(dLng / 2);
+  return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+}
+
+/// The pace of the last [window] of the run (seconds per kilometre), shown
+/// big in the middle of the live stats like Strava's split pace. Null when
+/// the user has stopped (no new point for [staleAfter]) or the window holds
+/// too little movement to be meaningful.
+int? recentPaceSecondsPerKm(
+  List<RunPoint> path,
+  DateTime now, {
+  Duration window = const Duration(seconds: 45),
+  Duration staleAfter = const Duration(seconds: 15),
+}) {
+  if (path.length < 2) return null;
+  final last = path.last;
+  if (now.difference(last.time) > staleAfter) return null;
+
+  final from = last.time.subtract(window);
+  var start = path.length - 1;
+  while (start > 0 && !path[start - 1].time.isBefore(from)) {
+    start--;
+  }
+  // Include one point before the window so the first segment counts, but
+  // not one from before a pause (that gap would drag the pace down).
+  if (start > 0 && !path[start - 1].time.isBefore(from.subtract(staleAfter))) {
+    start--;
+  }
+
+  var meters = 0.0;
+  for (var i = start + 1; i < path.length; i++) {
+    final a = path[i - 1];
+    final b = path[i];
+    meters += metersBetween(a.lat, a.lng, b.lat, b.lng);
+  }
+  final seconds = last.time.difference(path[start].time).inSeconds;
+  if (meters < 15 || seconds < 10) return null;
+  return (seconds / (meters / 1000)).round();
+}
+
+/// "Morning Walk", "Afternoon Run", ... the suggested title on the save
+/// screen, based on when the activity started.
+String defaultRunTitle(DateTime startedAt, RunActivityType type) {
+  final h = startedAt.hour;
+  final part = h >= 5 && h < 12
+      ? 'Morning'
+      : h >= 12 && h < 18
+      ? 'Afternoon'
+      : h >= 18 && h < 22
+      ? 'Evening'
+      : 'Night';
+  return '$part ${type.label}';
+}
+
+/// "How did that feel?" on the save screen: 1 (drained) to 5 (refreshed).
+/// Stored as `feeling` so it can sit next to the PSS-4 stress data later.
+const runFeelingEmojis = [
+  '\u{1F62B}', // tired face
+  '\u{1F615}', // confused
+  '\u{1F610}', // neutral
+  '\u{1F642}', // slight smile
+  '\u{1F33F}', // herb: refreshed, the EcoWell way
+];
+const runFeelingLabels = ['Drained', 'Tired', 'Okay', 'Good', 'Refreshed'];
+
+/// [feeling] when it is 1-5, otherwise null (so it can index the lists).
+int? _validFeeling(int? feeling) =>
+    feeling != null && feeling >= 1 && feeling <= 5 ? feeling : null;
+
+/// Trims [text] and turns an empty result into null.
+String? _clean(String? text) {
+  final t = text?.trim();
+  return t == null || t.isEmpty ? null : t;
+}
+
 /// A fresh client-side id for a run: a proper UUID v4, so Supabase
 /// accepts it as the primary key. The same id is written on the phone and
 /// sent with the insert, so retrying a failed upload never creates a
@@ -147,6 +235,10 @@ class RunRecord {
     required this.durationSeconds,
     required this.path,
     this.status = RunStatus.pendingSync,
+    this.title,
+    this.description,
+    this.feeling,
+    this.privateNotes,
   });
 
   final String id;
@@ -162,11 +254,27 @@ class RunRecord {
   final List<RunPoint> path;
   final RunStatus status;
 
+  /// Name given on the save screen ("Afternoon Walk" by default).
+  final String? title;
+
+  /// "How'd it go?" text from the save screen.
+  final String? description;
+
+  /// 1-5, see [runFeelingLabels]. Null when the user skipped it.
+  final int? feeling;
+
+  /// Notes only the owner can see.
+  final String? privateNotes;
+
   int? get avgPaceSecondsPerKm =>
       paceSecondsPerKm(distanceMeters, durationSeconds);
 
+  /// The saved title, or the suggested one for older runs without a title.
+  String get displayTitle => title ?? defaultRunTitle(startedAt, type);
+
   RunRecord copyWith({
     String? userId,
+    RunActivityType? type,
     double? distanceMeters,
     int? durationSeconds,
     List<RunPoint>? path,
@@ -175,19 +283,50 @@ class RunRecord {
     return RunRecord(
       id: id,
       userId: userId ?? this.userId,
-      type: type,
+      type: type ?? this.type,
       startedAt: startedAt,
       endedAt: endedAt,
       distanceMeters: distanceMeters ?? this.distanceMeters,
       durationSeconds: durationSeconds ?? this.durationSeconds,
       path: path ?? this.path,
       status: status ?? this.status,
+      title: title,
+      description: description,
+      feeling: feeling,
+      privateNotes: privateNotes,
+    );
+  }
+
+  /// The same run with the details from the save screen. Blank text is
+  /// stored as null; [feeling] outside 1-5 is dropped.
+  RunRecord withDetails({
+    required String? title,
+    required String? description,
+    required int? feeling,
+    required String? privateNotes,
+  }) {
+    return RunRecord(
+      id: id,
+      userId: userId,
+      type: type,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      distanceMeters: distanceMeters,
+      durationSeconds: durationSeconds,
+      path: path,
+      status: status,
+      title: _clean(title),
+      description: _clean(description),
+      feeling: _validFeeling(feeling),
+      privateNotes: _clean(privateNotes),
     );
   }
 
   /// The payload sent to Supabase (the `runs` table). The client-generated
-  /// [id] is included so a retried upload is idempotent.
-  Map<String, Object?> toInsertJson() => {
+  /// [id] is included so a retried upload is idempotent. With
+  /// [includeDetails] false the save-screen columns are left out, for a
+  /// server where `supabase/runs.sql` has not been re-run yet.
+  Map<String, Object?> toInsertJson({bool includeDetails = true}) => {
     'id': id,
     'user_id': userId,
     'activity_type': type.wire,
@@ -197,6 +336,12 @@ class RunRecord {
     'duration_s': durationSeconds,
     'avg_pace_s_per_km': avgPaceSecondsPerKm,
     'path': [for (final p in path) p.toJson()],
+    if (includeDetails) ...{
+      'title': title,
+      'description': description,
+      'feeling': feeling,
+      'private_notes': privateNotes,
+    },
   };
 
   /// Reads a row written by `RunStore` (local SQLite). Accepts the path
@@ -240,6 +385,10 @@ class RunRecord {
       status:
           RunStatus.values.asNameMap()[row['status'] as String?] ??
           RunStatus.pendingSync,
+      title: _clean(row['title'] as String?),
+      description: _clean(row['description'] as String?),
+      feeling: _validFeeling((row['feeling'] as num?)?.toInt()),
+      privateNotes: _clean(row['private_notes'] as String?),
     );
   }
 }

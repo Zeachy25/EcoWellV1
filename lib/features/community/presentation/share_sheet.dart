@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../map/domain/green_space.dart';
 import '../data/community_repository.dart';
@@ -209,7 +210,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
             Text(
               widget.title,
               style: TextStyle(
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
                 fontSize: Responsive.fontSize(context, 20),
                 fontWeight: FontWeight.w800,
               ),
@@ -227,12 +228,12 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 hintText: 'Say something (optional)',
                 counterText: '',
                 filled: true,
-                fillColor: AppColors.inputFill,
+                fillColor: context.eco.inputFill,
                 border: _inputBorder(context),
                 enabledBorder: _inputBorder(context),
                 focusedBorder: _inputBorder(
                   context,
-                  color: AppColors.primaryGreen,
+                  color: context.eco.accent,
                   width: 1.5,
                 ),
               ),
@@ -242,7 +243,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
               Text(
                 'You are offline. Sharing to your feed needs a connection.',
                 style: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: context.eco.textSecondary,
                   fontSize: Responsive.fontSize(context, 12),
                 ),
               ),
@@ -285,7 +286,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                     icon: const Icon(Icons.ios_share),
                     label: const Text('Share via...'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryGreen,
+                      foregroundColor: context.eco.accent,
                       side: const BorderSide(color: AppColors.primaryGreen),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
@@ -306,12 +307,15 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
 
   OutlineInputBorder _inputBorder(
     BuildContext context, {
-    Color color = AppColors.inputBorder,
+    Color? color,
     double width = 1,
   }) {
     return OutlineInputBorder(
       borderRadius: BorderRadius.circular(Responsive.radius(context, 12)),
-      borderSide: BorderSide(color: color, width: width),
+      borderSide: BorderSide(
+        color: color ?? context.eco.inputBorder,
+        width: width,
+      ),
     );
   }
 }

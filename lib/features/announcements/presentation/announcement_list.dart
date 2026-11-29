@@ -159,7 +159,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                     ? Icons.notifications_none
                                     : Icons.filter_alt_off_outlined,
                                 size: 40,
-                                color: AppColors.textTertiary,
+                                color: context.eco.textTertiary,
                               ),
                               const SizedBox(height: 12),
                               Text(
@@ -168,7 +168,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                     : 'No notifications in this filter.',
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: AppColors.textSecondary),
+                                    ?.copyWith(color: context.eco.textSecondary),
                               ),
                             ],
                           ),
@@ -197,10 +197,10 @@ class _AnnouncementListState extends State<_AnnouncementList> {
         selected: selected,
         showCheckmark: false,
         onSelected: (_) => setState(() => _filter = filter),
-        backgroundColor: const Color(0xFFEAF0FA),
+        backgroundColor: context.eco.infoLight,
         selectedColor: AppColors.primaryGreen,
         labelStyle: TextStyle(
-          color: selected ? Colors.white : AppColors.textPrimary,
+          color: selected ? Colors.white : context.eco.textPrimary,
           fontWeight: FontWeight.w600,
           fontSize: 12,
         ),
@@ -234,7 +234,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
           Text(
             label.toUpperCase(),
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppColors.textSecondary,
+              color: context.eco.textSecondary,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,
             ),
@@ -244,7 +244,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
             Text(
               '$unreadCount Unread',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppColors.primaryGreen,
+                color: context.eco.accent,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -258,7 +258,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
               '$readCount Read',
               style: Theme.of(
                 context,
-              ).textTheme.labelSmall?.copyWith(color: AppColors.textTertiary),
+              ).textTheme.labelSmall?.copyWith(color: context.eco.textTertiary),
             ),
         ],
       ),
@@ -271,7 +271,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Material(
-        color: unread ? const Color(0xFFF0F5FF) : Colors.white,
+        color: unread ? context.eco.infoLight : context.eco.surface,
         borderRadius: BorderRadius.circular(15),
         child: InkWell(
           borderRadius: BorderRadius.circular(15),
@@ -283,7 +283,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
               border: Border.all(
                 color: unread
                     ? AppColors.primaryGreen.withValues(alpha: 0.16)
-                    : AppColors.cardBorder,
+                    : context.eco.cardBorder,
               ),
             ),
             child: Row(
@@ -309,8 +309,8 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                           height: 38,
                           decoration: BoxDecoration(
                             color: item.isUpdate
-                                ? const Color(0xFFDDF7EB)
-                                : const Color(0xFFE7EDFF),
+                                ? context.eco.mintLight
+                                : context.eco.infoLight,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
@@ -318,7 +318,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                 ? Icons.system_update_alt
                                 : Icons.campaign_outlined,
                             color: item.isUpdate
-                                ? AppColors.primaryGreen
+                                ? context.eco.accent
                                 : colorScheme.primary,
                             size: 20,
                           ),
@@ -339,7 +339,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                           .textTheme
                                           .labelSmall
                                           ?.copyWith(
-                                            color: AppColors.textSecondary,
+                                            color: context.eco.textSecondary,
                                             letterSpacing: 0.35,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -356,7 +356,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                         .textTheme
                                         .labelSmall
                                         ?.copyWith(
-                                          color: AppColors.textSecondary,
+                                          color: context.eco.textSecondary,
                                         ),
                                   ),
                                 ],
@@ -368,7 +368,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
-                                      color: AppColors.textPrimary,
+                                      color: context.eco.textPrimary,
                                       fontWeight: unread
                                           ? FontWeight.w700
                                           : FontWeight.w500,
@@ -381,7 +381,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
-                                      color: AppColors.textSecondary,
+                                      color: context.eco.textSecondary,
                                       height: 1.35,
                                     ),
                               ),
@@ -396,7 +396,7 @@ class _AnnouncementListState extends State<_AnnouncementList> {
                               ? Icons.chevron_right
                               : Icons.open_in_new,
                           size: 18,
-                          color: AppColors.textTertiary,
+                          color: context.eco.textTertiary,
                         ),
                       ],
                     ),
@@ -456,7 +456,7 @@ class _CountBadge extends StatelessWidget {
       child: Text(
         count == 0 ? label : '$count $label',
         style: TextStyle(
-          color: count == 0 ? Colors.white : AppColors.primaryGreen,
+          color: count == 0 ? Colors.white : context.eco.accent,
           fontSize: 10,
           fontWeight: FontWeight.w700,
         ),

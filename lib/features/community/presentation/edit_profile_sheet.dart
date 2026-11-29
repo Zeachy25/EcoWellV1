@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../home/data/profile_providers.dart';
 import '../data/user_profile_repository.dart';
@@ -232,9 +233,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                         children: [
                           Container(
                             padding: const EdgeInsets.all(3),
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Colors.white,
+                              color: context.eco.surface,
                             ),
                             child: _avatarPick != null
                                 ? ClipOval(
@@ -331,19 +332,19 @@ class _CameraButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: context.eco.surface,
       shape: const CircleBorder(),
       elevation: 2,
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: const SizedBox(
+        child: SizedBox(
           width: 32,
           height: 32,
           child: Icon(
             Icons.camera_alt_outlined,
             size: 18,
-            color: AppColors.forestMid,
+            color: context.eco.greenInkSoft,
           ),
         ),
       ),
@@ -362,13 +363,13 @@ class _CameraBadge extends StatelessWidget {
       height: 26,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.white,
-        border: Border.all(color: AppColors.cardBorder),
+        color: context.eco.surface,
+        border: Border.all(color: context.eco.cardBorder),
       ),
-      child: const Icon(
+      child: Icon(
         Icons.camera_alt_outlined,
         size: 14,
-        color: AppColors.forestMid,
+        color: context.eco.greenInkSoft,
       ),
     );
   }

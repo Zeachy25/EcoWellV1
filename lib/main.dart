@@ -8,6 +8,8 @@ import 'core/deep_links.dart';
 import 'core/network/timeout_client.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
+import 'core/theme/status_bar.dart';
+import 'core/theme/theme_mode.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,9 +18,13 @@ Future<void> main() async {
     publishableKey: AppConfig.supabaseKey, // sb_publishable_...
     httpClient: TimeoutClient(),
   );
+  // Read before the first frame so the app opens in the saved theme.
+  final themeMode = await ThemeModeStorage.load();
   // Created here (not by ProviderScope) so the link listener below can use
   // the same providers as the widgets.
-  final container = ProviderContainer();
+  final container = ProviderContainer(
+    overrides: [initialThemeModeProvider.overrideWithValue(themeMode)],
+  );
   await _startLinkListener(container);
   runApp(
     UncontrolledProviderScope(container: container, child: const EcoWellApp()),
@@ -55,7 +61,15 @@ class EcoWellApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'EcoWell',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
+      theme: buildLightTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: ref.watch(themeModeProvider),
+      // Default status bar icons for screens without an AppBar; AppBars and
+      // screens with a fixed dark or light top override it.
+      builder: (context, child) => StatusBarStyle(
+        darkBackground: Theme.of(context).brightness == Brightness.dark,
+        child: child ?? const SizedBox.shrink(),
+      ),
       routerConfig: ref.watch(routerProvider),
     );
   }

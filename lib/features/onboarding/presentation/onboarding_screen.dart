@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/onboarding_storage.dart';
@@ -87,7 +88,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final badgeSize = size.width * 0.46;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.eco.surface,
       body: OrganicBackgroundCircles(
         child: SafeArea(
           child: Column(
@@ -124,7 +125,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   fontSize: Responsive.fontSize(context, 34),
                   fontWeight: FontWeight.w700,
                   fontFamily: 'serif',
-                  color: const Color(0xFF132A1F),
+                  color: context.eco.textPrimary,
                   letterSpacing: -0.5,
                 ),
               ),

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import 'ai_assets.dart';
 
 /// A messenger-style floating button that opens the AI chat.
@@ -133,7 +134,7 @@ class _AiChatHeadState extends State<AiChatHead>
       filterQuality: FilterQuality.high,
       errorBuilder: (_, _, _) => Icon(
         Icons.auto_awesome,
-        color: AppColors.primaryGreen,
+        color: context.eco.accent,
         size: _bubbleSize * 0.5,
       ),
     );

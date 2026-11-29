@@ -48,6 +48,8 @@ Both queue stores use `OfflineTable`. Personal columns (cache JSON, PSS-4 answer
 
 **State:** Riverpod (`flutter_riverpod` 3.x). Repositories are exposed as `Provider`s, data as `FutureProvider`/`autoDispose`. Mutations refresh data with `ref.invalidate(...)` (e.g. `activeVisitProvider` after a visit starts, finishes, or is cancelled). There are no global mutable variables (`homeSearchQuery` in `home_search_bar.dart` is the one exception left). Screens that show posts use the `PostActions` mixin (`community/presentation/post_actions.dart`) for like, comments, share, delete and report.
 
+**Theme:** `core/theme.dart` builds the light and dark themes; `themeModeProvider` (`core/theme/theme_mode.dart`) holds the System/Light/Dark choice, saved in shared_preferences and loaded in `main()` before the first frame. Read page, card, border and text colours from `colorScheme` or `context.eco` (`core/theme/eco_colors.dart`), not fixed `AppColors` light values; `AppColors` constants are for brand colours on fills and gradients (green text and icons use `context.eco.accent`). Screens without an `AppBar` whose top is always dark or light wrap their `Scaffold` in `StatusBarStyle` (`core/theme/status_bar.dart`). Migration progress is Phase 11 in the fix plan.
+
 **Conventions:** log with `logDebug()` (`core/logger.dart`; prints only in debug builds), never `print`/`debugPrint`. Read `ref` before an `await` and check `mounted` after it. Stress Reduction Score labels come from `StressBand` (`features/visit/domain/stress_band.dart`, the paper's Table 2).
 
 ## Planning docs

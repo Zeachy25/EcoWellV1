@@ -7,6 +7,7 @@ import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
@@ -205,8 +206,16 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
     }
   }
 
-  Widget _heroFallback() => const DecoratedBox(
-    decoration: BoxDecoration(gradient: AppColors.heroCardGradient),
+  Widget _heroFallback(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: context.isDarkMode
+          ? LinearGradient(
+              colors: [context.eco.mintSoft, context.eco.mintLight],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            )
+          : AppColors.heroCardGradient,
+    ),
     child: Center(
       child: Icon(Icons.park_outlined, size: 56, color: Colors.white),
     ),
@@ -253,10 +262,10 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
                           height: 220,
                           borderRadius: BorderRadius.all(Radius.circular(20)),
                         ),
-                        errorWidget: (_, _, _) => _heroFallback(),
+                        errorWidget: (_, _, _) => _heroFallback(context),
                       ),
                     )
-                  : _heroFallback(),
+                  : _heroFallback(context),
             ),
           ),
         ),
@@ -380,7 +389,7 @@ class _LocationHero extends StatelessWidget {
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppColors.mintLight,
+                      color: context.eco.mintLight,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Padding(
@@ -463,8 +472,8 @@ class _ScoreCard extends StatelessWidget {
                 ratingCount == 0
                     ? 'Not rated yet'
                     : '$ratingCount ${ratingCount == 1 ? 'rating' : 'ratings'}',
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
+                style: TextStyle(
+                  color: context.eco.textSecondary,
                   fontSize: 10,
                 ),
               ),
@@ -567,9 +576,9 @@ class _CommunitySection extends StatelessWidget {
           ],
         ),
         if (socialFailed)
-          const Text(
+          Text(
             'Showing saved counts. Connect to refresh.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            style: TextStyle(color: context.eco.textSecondary, fontSize: 12),
           ),
         _DetailCard(
           child: Row(
@@ -602,10 +611,10 @@ class _CommunitySection extends StatelessWidget {
           _DetailCard(
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Community comments could not be loaded.',
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: context.eco.textSecondary),
                   ),
                 ),
                 TextButton(onPressed: onRetry, child: const Text('Retry')),
@@ -618,7 +627,7 @@ class _CommunitySection extends StatelessWidget {
               count == 0
                   ? 'No community logs yet. Be the first to share a comment.'
                   : 'There are $count comments. Connect to view them.',
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: context.eco.textSecondary),
             ),
           )
         else
@@ -661,8 +670,8 @@ class _CommentCard extends StatelessWidget {
               ),
               Text(
                 timeAgo(comment.createdAt),
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
+                style: TextStyle(
+                  color: context.eco.textSecondary,
                   fontSize: 11,
                 ),
               ),
@@ -687,9 +696,9 @@ class _DetailCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
         boxShadow: [
           BoxShadow(
             color: AppColors.forestDark.withValues(alpha: 0.05),
@@ -712,8 +721,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: const TextStyle(
-        color: AppColors.forestDark,
+      style: TextStyle(
+        color: context.eco.greenInk,
         fontSize: 16,
         fontWeight: FontWeight.w800,
       ),
@@ -745,8 +754,8 @@ class _InfoLine extends StatelessWidget {
             width: 82,
             child: Text(
               label,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
+              style: TextStyle(
+                color: context.eco.textSecondary,
                 fontSize: 12,
               ),
             ),

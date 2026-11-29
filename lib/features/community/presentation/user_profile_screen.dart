@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
@@ -177,7 +178,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
 
     if (profile == null && async.isLoading) {
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         appBar: _appBar(title, isMe: false, profile: null),
         body: const ProfileSkeleton(),
       );
@@ -212,7 +213,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           followedByMe: false,
         );
         return Scaffold(
-          backgroundColor: AppColors.background,
+          backgroundColor: context.eco.background,
           appBar: _appBar(name ?? 'Profile', isMe: true, profile: pref),
           body: ListView(
             padding: EdgeInsets.zero,
@@ -239,9 +240,9 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             'Offline · showing basic profile info',
-                            style: TextStyle(color: AppColors.textSecondary),
+                            style: TextStyle(color: context.eco.textSecondary),
                           ),
                         ],
                       ),
@@ -274,7 +275,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
         );
       }
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         appBar: _appBar(title, isMe: false, profile: null),
         body: _ProfileMessage(
           icon: Icons.cloud_off,
@@ -288,7 +289,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     }
     if (profile == null) {
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         appBar: _appBar('Profile', isMe: false, profile: null),
         body: const _ProfileMessage(
           icon: Icons.person_search_outlined,
@@ -302,7 +303,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     ].take(9).toList();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       appBar: _appBar(profile.name, isMe: isMe, profile: profile),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -356,7 +357,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     return AppBar(
       title: Text(title),
       centerTitle: false,
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       surfaceTintColor: Colors.transparent,
       actions: [
         if (isMe && profile != null)
@@ -437,9 +438,9 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           bottom: -Responsive.size(context, 44),
           child: Container(
             padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white,
+              color: context.eco.surface,
             ),
             child: UserAvatar(
               name: profile.name,
@@ -466,7 +467,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: Responsive.fontSize(context, 24),
-            color: AppColors.textPrimary,
+            color: context.eco.textPrimary,
           ),
         ),
         SizedBox(height: Responsive.size(context, 6)),
@@ -475,24 +476,24 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           ' · $following ${profile.followingCount == 1 ? 'following' : 'following'}',
           style: TextStyle(
             fontSize: Responsive.fontSize(context, 14),
-            color: AppColors.textSecondary,
+            color: context.eco.textSecondary,
           ),
         ),
         if (profile.joinedAt != null) ...[
           SizedBox(height: Responsive.size(context, 6)),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.event_available_outlined,
                 size: 15,
-                color: AppColors.textTertiary,
+                color: context.eco.textTertiary,
               ),
               const SizedBox(width: 5),
               Text(
                 'Joined ${formatMonthYear(profile.joinedAt!)}',
                 style: TextStyle(
                   fontSize: Responsive.fontSize(context, 13),
-                  color: AppColors.textSecondary,
+                  color: context.eco.textSecondary,
                 ),
               ),
             ],
@@ -505,7 +506,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
             style: TextStyle(
               fontSize: Responsive.fontSize(context, 14),
               height: 1.4,
-              color: AppColors.textPrimary,
+              color: context.eco.textPrimary,
             ),
           )
         else if (isMe)
@@ -581,10 +582,10 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
             imageUrl: CommunityRepository.photoUrl(photos[i]),
             fit: BoxFit.cover,
             errorWidget: (_, _, _) => Container(
-              color: AppColors.cardBorder,
-              child: const Icon(
+              color: context.eco.cardBorder,
+              child: Icon(
                 Icons.image_outlined,
-                color: AppColors.textTertiary,
+                color: context.eco.textTertiary,
               ),
             ),
           ),

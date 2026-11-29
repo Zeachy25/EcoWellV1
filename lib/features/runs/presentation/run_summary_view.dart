@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../domain/run_models.dart';
 
@@ -85,13 +88,13 @@ class _RunSummaryViewState extends State<RunSummaryView> {
           borderRadius: BorderRadius.circular(16),
           child: Container(
             height: 220,
-            color: AppColors.surfaceMuted,
+            color: context.eco.surfaceMuted,
             child: points.isEmpty
-                ? const Center(
+                ? Center(
                     child: Icon(
                       Icons.route_outlined,
                       size: 56,
-                      color: AppColors.textTertiary,
+                      color: context.eco.textTertiary,
                     ),
                   )
                 : GoogleMap(
@@ -101,13 +104,24 @@ class _RunSummaryViewState extends State<RunSummaryView> {
                     ),
                     polylines: {
                       Polyline(
-                        polylineId: const PolylineId('run'),
+                        polylineId: const PolylineId('run-casing'),
                         points: points,
-                        width: 6,
-                        color: AppColors.primaryGreen,
+                        width: 9,
+                        color: AppColors.forestDeep,
                         jointType: JointType.round,
                         startCap: Cap.roundCap,
                         endCap: Cap.roundCap,
+                        zIndex: 1,
+                      ),
+                      Polyline(
+                        polylineId: const PolylineId('run'),
+                        points: points,
+                        width: 5,
+                        color: AppColors.mintGreen,
+                        jointType: JointType.round,
+                        startCap: Cap.roundCap,
+                        endCap: Cap.roundCap,
+                        zIndex: 2,
                       ),
                     },
                     markers: {
@@ -133,6 +147,14 @@ class _RunSummaryViewState extends State<RunSummaryView> {
                     scrollGesturesEnabled: widget.interactiveMap,
                     rotateGesturesEnabled: widget.interactiveMap,
                     tiltGesturesEnabled: widget.interactiveMap,
+                    // In a scrolling sheet the map must win its own drags.
+                    gestureRecognizers: widget.interactiveMap
+                        ? {
+                            Factory<OneSequenceGestureRecognizer>(
+                              EagerGestureRecognizer.new,
+                            ),
+                          }
+                        : const <Factory<OneSequenceGestureRecognizer>>{},
                     onMapCreated: (c) {
                       _map = c;
                       _fitToBounds(points);
@@ -140,27 +162,35 @@ class _RunSummaryViewState extends State<RunSummaryView> {
                   ),
           ),
         ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            _Stat(
-              label: 'Time',
-              value: formatTimer(record.durationSeconds),
-              textTheme: textTheme,
-            ),
-            _Stat(
-              label: 'Distance',
-              value: formatDistance(record.distanceMeters),
-              textTheme: textTheme,
-            ),
-            _Stat(
-              label: 'Pace',
-              value: record.avgPaceSecondsPerKm == null
-                  ? '-'
-                  : '${formatPace(record.avgPaceSecondsPerKm)} /km',
-              textTheme: textTheme,
-            ),
-          ],
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: context.eco.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.eco.cardBorder),
+          ),
+          child: Row(
+            children: [
+              _Stat(
+                label: 'Time',
+                value: formatTimer(record.durationSeconds),
+                textTheme: textTheme,
+              ),
+              _Stat(
+                label: 'Distance',
+                value: formatDistance(record.distanceMeters),
+                textTheme: textTheme,
+              ),
+              _Stat(
+                label: 'Avg. pace',
+                value: record.avgPaceSecondsPerKm == null
+                    ? '-'
+                    : '${formatPace(record.avgPaceSecondsPerKm)} /km',
+                textTheme: textTheme,
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -183,11 +213,22 @@ class _Stat extends StatelessWidget {
     return Expanded(
       child: Column(
         children: [
-          Text(
-            value,
-            style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
-          Text(label, style: textTheme.bodySmall),
+          Text(
+            label,
+            style: textTheme.bodySmall?.copyWith(
+              color: context.eco.textSecondary,
+            ),
+          ),
         ],
       ),
     );
