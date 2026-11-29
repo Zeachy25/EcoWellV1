@@ -6,6 +6,7 @@ import '../../../core/utils/auth_error.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/auth_repository.dart';
+import 'widgets/auth_form_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -32,10 +33,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      await ref.read(authRepositoryProvider).signIn(
-            email: _email.text.trim(),
-            password: _password.text,
-          );
+      await ref
+          .read(authRepositoryProvider)
+          .signIn(email: _email.text.trim(), password: _password.text);
       // The router redirects to /home automatically once signed in.
     } catch (e) {
       _showMessage(friendlyAuthError(e));
@@ -60,40 +60,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void _showMessage(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  // --- design only: old input look, with the new floating label ---
-  InputDecoration _inputDecoration(BuildContext context, String label,
-      {Widget? suffixIcon}) {
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Responsive.radius(context, 14)),
-          borderSide: BorderSide(color: color, width: width),
-        );
-
-    return InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(
-        color: const Color(0xFF62776A),
-        fontSize: Responsive.fontSize(context, 14),
-      ),
-      floatingLabelStyle: TextStyle(
-        color: const Color(0xFF2E8B57),
-        fontSize: Responsive.fontSize(context, 14),
-        fontWeight: FontWeight.w600,
-      ),
-      fillColor: const Color(0xFFFBFDFB),
-      filled: true,
-      suffixIcon: suffixIcon,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: Responsive.size(context, 18),
-        vertical: Responsive.size(context, 16),
-      ),
-      border: border(const Color(0xFF90D5B7), 1.6),
-      enabledBorder: border(const Color(0xFF90D5B7), 1.6),
-      focusedBorder: border(const Color(0xFF2E8B57), 2.0),
-      errorBorder: border(Colors.red, 1.6),
-      focusedErrorBorder: border(Colors.red, 2.0),
-    );
   }
 
   // --- design only: old look ---
@@ -155,7 +121,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
                       style: fieldTextStyle,
-                      decoration: _inputDecoration(context, 'Email'),
+                      decoration: authInputDecoration(context, 'Email'),
                       validator: (v) => (v == null || !v.contains('@'))
                           ? 'Enter a valid email'
                           : null,
@@ -167,7 +133,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _password,
                       obscureText: _obscure,
                       style: fieldTextStyle,
-                      decoration: _inputDecoration(
+                      decoration: authInputDecoration(
                         context,
                         'Password',
                         suffixIcon: IconButton(
@@ -206,53 +172,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
 
                     // Log in button
-                    Container(
-                      width: double.infinity,
-                      height: Responsive.size(context, 54),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF75C19F), Color(0xFF1E5241)],
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                        ),
-                        borderRadius: BorderRadius.circular(
-                            Responsive.radius(context, 14)),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF1E5241).withValues(alpha: 0.35),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: _loading ? null : _submit,
-                          borderRadius: BorderRadius.circular(
-                              Responsive.radius(context, 14)),
-                          child: Center(
-                            child: _loading
-                                ? SizedBox(
-                                    width: Responsive.size(context, 24),
-                                    height: Responsive.size(context, 24),
-                                    child: const CircularProgressIndicator(
-                                        color: Colors.white, strokeWidth: 2.5),
-                                  )
-                                : Text(
-                                    'Log in',
-                                    style: TextStyle(
-                                      fontSize:
-                                          Responsive.fontSize(context, 18),
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ),
+                    AuthGradientButton(
+                      label: 'Log in',
+                      loading: _loading,
+                      onPressed: _submit,
                     ),
 
                     SizedBox(height: Responsive.size(context, 38)),
@@ -262,14 +185,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       children: [
                         Expanded(
                           child: Divider(
-                            color:
-                                const Color(0xFFD6E8DF).withValues(alpha: 0.9),
+                            color: const Color(
+                              0xFFD6E8DF,
+                            ).withValues(alpha: 0.9),
                             thickness: 1,
                           ),
                         ),
                         Padding(
                           padding: EdgeInsets.symmetric(
-                              horizontal: Responsive.size(context, 14)),
+                            horizontal: Responsive.size(context, 14),
+                          ),
                           child: Text(
                             'or',
                             style: TextStyle(
@@ -281,8 +206,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                         Expanded(
                           child: Divider(
-                            color:
-                                const Color(0xFFD6E8DF).withValues(alpha: 0.9),
+                            color: const Color(
+                              0xFFD6E8DF,
+                            ).withValues(alpha: 0.9),
                             thickness: 1,
                           ),
                         ),
@@ -298,7 +224,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(
-                            Responsive.radius(context, 14)),
+                          Responsive.radius(context, 14),
+                        ),
                         border: Border.all(color: const Color(0xFFD6E8DF)),
                         boxShadow: [
                           BoxShadow(
@@ -313,15 +240,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         child: InkWell(
                           onTap: _loading ? null : _signInWithGoogle,
                           borderRadius: BorderRadius.circular(
-                              Responsive.radius(context, 14)),
+                            Responsive.radius(context, 14),
+                          ),
                           child: Center(
                             child: _loading
                                 ? SizedBox(
                                     width: Responsive.size(context, 24),
                                     height: Responsive.size(context, 24),
                                     child: const CircularProgressIndicator(
-                                        color: Color(0xFF2E8B57),
-                                        strokeWidth: 2.5),
+                                      color: Color(0xFF2E8B57),
+                                      strokeWidth: 2.5,
+                                    ),
                                   )
                                 : Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -331,24 +260,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                         width: Responsive.size(context, 22),
                                         height: Responsive.size(context, 22),
                                         errorBuilder:
-                                            (context, error, stackTrace) =>
-                                                Text(
-                                          'G',
-                                          style: TextStyle(
-                                            fontSize: Responsive.fontSize(
-                                                context, 22),
-                                            fontWeight: FontWeight.w900,
-                                            color: const Color(0xFFEA4335),
-                                          ),
-                                        ),
+                                            (
+                                              context,
+                                              error,
+                                              stackTrace,
+                                            ) => Text(
+                                              'G',
+                                              style: TextStyle(
+                                                fontSize: Responsive.fontSize(
+                                                  context,
+                                                  22,
+                                                ),
+                                                fontWeight: FontWeight.w900,
+                                                color: const Color(0xFFEA4335),
+                                              ),
+                                            ),
                                       ),
                                       SizedBox(
-                                          width: Responsive.size(context, 10)),
+                                        width: Responsive.size(context, 10),
+                                      ),
                                       Text(
                                         'Continue with Google',
                                         style: TextStyle(
                                           fontSize: Responsive.fontSize(
-                                              context, 15),
+                                            context,
+                                            15,
+                                          ),
                                           fontWeight: FontWeight.w700,
                                           color: const Color(0xFF112217),
                                         ),

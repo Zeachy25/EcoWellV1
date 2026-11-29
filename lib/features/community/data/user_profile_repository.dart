@@ -1,8 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/user_profile.dart';
 
@@ -29,7 +29,7 @@ class UserProfileRepository {
       await _cache.write(CacheKeys.userProfile(userId), map);
       return UserProfile.fromJson(map);
     } catch (e) {
-      debugPrint('Profile fetch failed, trying cache: $e');
+      logDebug('Profile fetch failed, trying cache: $e');
       final cached = await _cache.read(CacheKeys.userProfile(userId));
       if (cached is Map) {
         return UserProfile.fromJson(Map<String, dynamic>.from(cached));
@@ -39,7 +39,8 @@ class UserProfileRepository {
         final user = _client.auth.currentUser;
         if (user != null) {
           final meta = user.userMetadata ?? const {};
-          final name = meta['full_name'] ??
+          final name =
+              meta['full_name'] ??
               meta['name'] ??
               meta['display_name'] ??
               (user.email?.split('@').first) ??
@@ -99,7 +100,9 @@ class UserProfileRepository {
     final path =
         '$currentUserId/${DateTime.now().millisecondsSinceEpoch}.${isPng ? 'png' : 'jpg'}';
     final bytes = await file.readAsBytes();
-    await _client.storage.from(bucket).uploadBinary(
+    await _client.storage
+        .from(bucket)
+        .uploadBinary(
           path,
           bytes,
           fileOptions: FileOptions(
@@ -110,15 +113,20 @@ class UserProfileRepository {
   }
 
   Future<void> _removeReplaced(
-      String? oldUrl, String? newUrl, String bucket) async {
+    String? oldUrl,
+    String? newUrl,
+    String bucket,
+  ) async {
     if (oldUrl == null || newUrl == null || oldUrl == newUrl) return;
     final marker = '/object/public/$bucket/';
     final i = oldUrl.indexOf(marker);
     if (i < 0) return;
     try {
-      await _client.storage.from(bucket).remove([oldUrl.substring(i + marker.length)]);
+      await _client.storage.from(bucket).remove([
+        oldUrl.substring(i + marker.length),
+      ]);
     } catch (e) {
-      debugPrint('Could not remove old $bucket file: $e');
+      logDebug('Could not remove old $bucket file: $e');
     }
   }
 }
@@ -132,7 +140,8 @@ final userProfileRepositoryProvider = Provider<UserProfileRepository>(
 
 /// The public profile header of [userId] (null when the id is unknown).
 /// Call ref.invalidate(userProfileProvider(id)) after editing or following.
-final userProfileProvider =
-    FutureProvider.autoDispose.family<UserProfile?, String>(
-  (ref, userId) => ref.watch(userProfileRepositoryProvider).fetchProfile(userId),
-);
+final userProfileProvider = FutureProvider.autoDispose
+    .family<UserProfile?, String>(
+      (ref, userId) =>
+          ref.watch(userProfileRepositoryProvider).fetchProfile(userId),
+    );

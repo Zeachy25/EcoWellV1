@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
@@ -93,7 +94,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
               setState(() => _categoryMarkerIcons[categoryKey] = icon);
             })
             .catchError((Object e) {
-              debugPrint('Category marker icon error: $e');
+              logDebug('Category marker icon error: $e');
             })
             .whenComplete(() {
               _categoryMarkerLoading.remove(categoryKey);
@@ -118,7 +119,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             setState(() => _photoMarkerIcons[s.id] = icon);
           })
           .catchError((Object e) {
-            debugPrint('Place marker icon error: $e');
+            logDebug('Place marker icon error: $e');
             if (mounted) setState(() => _photoMarkerFailed.add(s.id));
           })
           .whenComplete(() {
@@ -134,6 +135,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     try {
       await c.animateCamera(CameraUpdate.newLatLngBounds(s.bounds, 80));
     } catch (_) {
+      // Bounds fail before the map has a size; fall back to a centre zoom.
       await c.animateCamera(
         CameraUpdate.newLatLngZoom(LatLng(s.lat, s.lng), 17),
       );
@@ -256,7 +258,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       body: spacesAsync.when(
         loading: () => const MapLoadingView(),
         error: (e, _) {
-          debugPrint('Green spaces error: $e');
+          logDebug('Green spaces error: $e');
           return _MessageView(
             icon: Icons.cloud_off,
             message:

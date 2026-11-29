@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import '../logger.dart';
 
 enum LocationAccess { ready, serviceOff, denied, deniedForever }
 
@@ -17,7 +17,7 @@ class LocationService {
       return permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;
     } catch (e) {
-      debugPrint('Location permission error: $e');
+      logDebug('Location permission error: $e');
       return false;
     }
   }
@@ -40,7 +40,7 @@ class LocationService {
           return LocationAccess.denied;
       }
     } catch (e) {
-      debugPrint('Location status error: $e');
+      logDebug('Location status error: $e');
       return LocationAccess.denied;
     }
   }
@@ -61,7 +61,7 @@ class LocationService {
           return await Geolocator.openAppSettings();
       }
     } catch (e) {
-      debugPrint('Location enable error: $e');
+      logDebug('Location enable error: $e');
       return false;
     }
   }
@@ -76,7 +76,7 @@ class LocationService {
         ),
       );
     } catch (e) {
-      debugPrint('Fresh location error: $e');
+      logDebug('Fresh location error: $e');
       return null;
     }
   }
@@ -87,7 +87,7 @@ class LocationService {
     try {
       return await Geolocator.checkPermission() == LocationPermission.always;
     } catch (e) {
-      debugPrint('Background permission check error: $e');
+      logDebug('Background permission check error: $e');
       return false;
     }
   }
@@ -110,7 +110,7 @@ class LocationService {
             ),
           );
     } catch (e) {
-      debugPrint('Location (no prompt) error: $e');
+      logDebug('Location (no prompt) error: $e');
       return null;
     }
   }
@@ -127,7 +127,7 @@ class LocationService {
         ),
       );
     } catch (e) {
-      debugPrint('Location error: $e');
+      logDebug('Location error: $e');
       return null;
     }
   }

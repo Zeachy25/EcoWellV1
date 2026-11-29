@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/crisis_contacts_card.dart';
+import '../domain/stress_band.dart';
 import '../domain/visit_models.dart';
 
 class VisitResultView extends StatelessWidget {
@@ -8,6 +10,8 @@ class VisitResultView extends StatelessWidget {
     required this.result,
     required this.onDone,
     this.pendingSync = false,
+    this.aiSummary,
+    this.aiSummaryLoading = false,
   });
 
   final VisitResult result;
@@ -16,6 +20,12 @@ class VisitResultView extends StatelessWidget {
   /// True when the visit was saved on the phone and is waiting for the
   /// connection to reach the server.
   final bool pendingSync;
+
+  /// The AI coach's short note about this visit (null = none).
+  final String? aiSummary;
+
+  /// True while the note is being written.
+  final bool aiSummaryLoading;
 
   String get _message {
     final r = result.stressReductionScore;
@@ -61,6 +71,12 @@ class VisitResultView extends StatelessWidget {
                     style: textTheme.displayMedium
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
+                  Text(
+                    StressBand.of(result.stressReductionScore).label,
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(_message, textAlign: TextAlign.center),
                 ],
@@ -86,6 +102,21 @@ class VisitResultView extends StatelessWidget {
             subtitle: Text('Longest: ${result.longestStreak} '
                 '${result.longestStreak == 1 ? 'day' : 'days'}'),
           ),
+          if (aiSummaryLoading || aiSummary != null) ...[
+            const SizedBox(height: 8),
+            _AiSummaryCard(summary: aiSummary),
+          ],
+          if (needsSupportContacts(
+            postScore: result.postScore,
+            reduction: result.stressReductionScore,
+          )) ...[
+            const SizedBox(height: 12),
+            const CrisisContactsCard(
+              message:
+                  'Your stress score is high right now. Talking to someone '
+                  'can help. These lines are free and confidential.',
+            ),
+          ],
           const SizedBox(height: 16),
           if (pendingSync) ...[
             Container(
@@ -142,6 +173,36 @@ class _ScoreTile extends StatelessWidget {
             Text('$value',
                 style: textTheme.headlineMedium
                     ?.copyWith(fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The AI coach's note on the result screen (a spinner while it loads).
+class _AiSummaryCard extends StatelessWidget {
+  const _AiSummaryCard({required this.summary});
+
+  final String? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = summary;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.auto_awesome, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: text == null
+                  ? const Text('Writing a short note about your visit…')
+                  : Text(text),
+            ),
           ],
         ),
       ),

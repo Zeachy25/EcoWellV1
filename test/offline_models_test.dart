@@ -1,10 +1,9 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
-
 import 'package:ecowell/core/constants/pss4.dart';
 import 'package:ecowell/features/map/domain/green_space.dart';
 import 'package:ecowell/features/visit/domain/queued_visit.dart';
 import 'package:ecowell/features/weather/domain/weather_models.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 void main() {
   group('PSS-4 scoring', () {

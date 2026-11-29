@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../logger.dart';
+import 'local_cipher.dart';
 import 'offline_database.dart';
 
 /// Typed wrapper around the `cache_entries` table: JSON snapshots of server
@@ -11,20 +13,21 @@ import 'offline_database.dart';
 /// Repositories write after a successful fetch and read when the network
 /// call fails, which is what keeps the app usable without a connection.
 class JsonCache {
-  JsonCache(this._offline);
+  JsonCache(this._offline, [LocalCipher? cipher])
+    : _cipher = cipher ?? LocalCipher.instance;
   final OfflineDatabase _offline;
+
+  /// Snapshots hold personal data (profile, feed, chat), so they are
+  /// encrypted on the phone (NFR-04).
+  final LocalCipher _cipher;
 
   Future<void> write(String key, Object? json) async {
     final db = await _offline.database;
-    await db.insert(
-      'cache_entries',
-      {
-        'key': key,
-        'json': jsonEncode(json),
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('cache_entries', {
+      'key': key,
+      'json': await _cipher.encrypt(jsonEncode(json)),
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// The cached value, or null when this key was never saved.
@@ -39,25 +42,13 @@ class JsonCache {
     );
     if (rows.isEmpty) return null;
     try {
-      return jsonDecode(rows.first['json'] as String);
-    } catch (_) {
+      return jsonDecode(await _cipher.decrypt(rows.first['json'] as String));
+    } catch (e) {
+      // A damaged (or unreadable) entry behaves like a missing one; the next
+      // fetch rewrites it.
+      logDebug('Cache entry "$key" could not be read: $e');
       return null;
     }
-  }
-
-  /// When the value was last saved (null if never saved).
-  Future<DateTime?> updatedAt(String key) async {
-    final db = await _offline.database;
-    final rows = await db.query(
-      'cache_entries',
-      columns: ['updated_at'],
-      where: 'key = ?',
-      whereArgs: [key],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    final ms = rows.first['updated_at'] as int;
-    return DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   /// Removes personal snapshots (profile, dashboard, feed, weather, cached
@@ -71,14 +62,13 @@ class JsonCache {
       'feed_all',
       'feed_following',
     ]);
-    await _offline.clearCacheByPrefix(
-      const [
-        'user_profile:',
-        'user_posts:',
-        'ai_chat:',
-        'following_profiles:',
-      ],
-    );
+    await _offline.clearCacheByPrefix(const [
+      'user_profile:',
+      'user_posts:',
+      'ai_chat:',
+      'following_profiles:',
+      'name_clip:',
+    ]);
   }
 }
 

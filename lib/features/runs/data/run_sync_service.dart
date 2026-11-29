@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../domain/run_models.dart';
 import 'run_store.dart';
 
@@ -18,8 +18,8 @@ import 'run_store.dart';
 /// a second copy.
 class RunSyncService {
   RunSyncService({required SupabaseClient client, required RunStore store})
-      : _client = client,
-        _store = store;
+    : _client = client,
+      _store = store;
 
   final SupabaseClient _client;
   final RunStore _store;
@@ -41,10 +41,10 @@ class RunSyncService {
         await syncRun(run);
         synced = true;
       } catch (e) {
-        debugPrint('Run sync failed (${run.id}): $e');
+        logDebug('Run sync failed (${run.id}): $e');
       }
     }
-    if (synced) debugPrint('Run sync: sent ${queued.length} queued run(s)');
+    if (synced) logDebug('Run sync: sent ${queued.length} queued run(s)');
     return synced;
   }
 

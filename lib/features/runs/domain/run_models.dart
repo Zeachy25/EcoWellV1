@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+
+import '../../../core/utils/uuid.dart';
 
 /// What the user is recording: a walk or a run.
 enum RunActivityType {
@@ -47,11 +48,7 @@ enum RunStatus {
 
 /// One recorded GPS sample.
 class RunPoint {
-  const RunPoint({
-    required this.lat,
-    required this.lng,
-    required this.time,
-  });
+  const RunPoint({required this.lat, required this.lng, required this.time});
 
   final double lat;
   final double lng;
@@ -61,10 +58,10 @@ class RunPoint {
 
   /// Stored and uploaded as `[lat, lng, epochSeconds]`.
   List<num> toJson() => [
-        lat,
-        lng,
-        time.millisecondsSinceEpoch ~/ Duration.millisecondsPerSecond,
-      ];
+    lat,
+    lng,
+    time.millisecondsSinceEpoch ~/ Duration.millisecondsPerSecond,
+  ];
 
   static RunPoint fromJson(List<dynamic> raw) {
     return RunPoint(
@@ -96,20 +93,7 @@ int? paceSecondsPerKm(double distanceMeters, int durationSeconds) {
 /// accepts it as the primary key. The same id is written on the phone and
 /// sent with the insert, so retrying a failed upload never creates a
 /// duplicate row.
-String newRunId() {
-  final rand = Random.secure();
-  String hex(int digits) {
-    var s = '';
-    while (s.length < digits) {
-      s += rand.nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
-    }
-    return s.substring(0, digits);
-  }
-
-  const variants = '89ab';
-  return '${hex(8)}-${hex(4)}-4${hex(3)}-'
-      '${variants[rand.nextInt(variants.length)]}${hex(3)}-${hex(12)}';
-}
+String newRunId() => newUuidV4();
 
 /// Live state of an active Quick Run. The recorder publishes a fresh copy
 /// whenever anything changes; the record screen renders it as it comes.
@@ -204,16 +188,16 @@ class RunRecord {
   /// The payload sent to Supabase (the `runs` table). The client-generated
   /// [id] is included so a retried upload is idempotent.
   Map<String, Object?> toInsertJson() => {
-        'id': id,
-        'user_id': userId,
-        'activity_type': type.wire,
-        'started_at': startedAt.toUtc().toIso8601String(),
-        'ended_at': endedAt.toUtc().toIso8601String(),
-        'distance_m': distanceMeters,
-        'duration_s': durationSeconds,
-        'avg_pace_s_per_km': avgPaceSecondsPerKm,
-        'path': [for (final p in path) p.toJson()],
-      };
+    'id': id,
+    'user_id': userId,
+    'activity_type': type.wire,
+    'started_at': startedAt.toUtc().toIso8601String(),
+    'ended_at': endedAt.toUtc().toIso8601String(),
+    'distance_m': distanceMeters,
+    'duration_s': durationSeconds,
+    'avg_pace_s_per_km': avgPaceSecondsPerKm,
+    'path': [for (final p in path) p.toJson()],
+  };
 
   /// Reads a row written by `RunStore` (local SQLite). Accepts the path
   /// either as a JSON string or as an already-decoded list.
@@ -242,14 +226,19 @@ class RunRecord {
       id: row['id'] as String,
       userId: row['user_id'] as String? ?? '',
       type: type,
-      startedAt:
-          DateTime.fromMillisecondsSinceEpoch(started, isUtc: true).toLocal(),
-      endedAt:
-          DateTime.fromMillisecondsSinceEpoch(ended, isUtc: true).toLocal(),
+      startedAt: DateTime.fromMillisecondsSinceEpoch(
+        started,
+        isUtc: true,
+      ).toLocal(),
+      endedAt: DateTime.fromMillisecondsSinceEpoch(
+        ended,
+        isUtc: true,
+      ).toLocal(),
       distanceMeters: (row['distance_m'] as num?)?.toDouble() ?? 0,
       durationSeconds: (row['duration_s'] as num?)?.toInt() ?? 0,
       path: points,
-      status: RunStatus.values.asNameMap()[row['status'] as String?] ??
+      status:
+          RunStatus.values.asNameMap()[row['status'] as String?] ??
           RunStatus.pendingSync,
     );
   }

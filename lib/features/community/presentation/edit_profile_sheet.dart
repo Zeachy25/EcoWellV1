@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../home/data/profile_providers.dart';
@@ -92,7 +93,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         maxWidth: 1400,
         imageQuality: 80,
       );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
       setState(() {
         if (isCover) {
           _coverPick = picked;
@@ -101,7 +102,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
         }
       });
     } catch (e) {
-      debugPrint('Image pick error: $e');
+      logDebug('Image pick error: $e');
       _message('Could not open the camera or gallery.');
     }
   }
@@ -112,7 +113,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
     setState(() => _saving = true);
     final bio = _bio.text.trim();
     try {
-      await ref.read(userProfileRepositoryProvider).saveProfile(
+      await ref
+          .read(userProfileRepositoryProvider)
+          .saveProfile(
             name: name,
             bio: bio.isEmpty ? null : bio,
             avatar: _avatarPick,
@@ -125,9 +128,11 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       ref.invalidate(userProfileProvider(widget.profile.id));
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      debugPrint('Save profile error: $e');
-      _message('Could not save your profile. Check your connection and try '
-          'again.');
+      logDebug('Save profile error: $e');
+      _message(
+        'Could not save your profile. Check your connection and try '
+        'again.',
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -138,7 +143,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
     final nameOk = _name.text.trim().isNotEmpty;
 
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           Responsive.horizontalPadding(context),
@@ -181,7 +188,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     right: 0,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(
-                          Responsive.radius(context, 14)),
+                        Responsive.radius(context, 14),
+                      ),
                       child: Container(
                         height: Responsive.size(context, 130),
                         decoration: const BoxDecoration(
@@ -192,16 +200,18 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                           ),
                         ),
                         child: _coverPick != null
-                            ? Image.file(File(_coverPick!.path),
-                                fit: BoxFit.cover)
+                            ? Image.file(
+                                File(_coverPick!.path),
+                                fit: BoxFit.cover,
+                              )
                             : (widget.profile.coverUrl?.isNotEmpty ?? false)
-                                ? CachedNetworkImage(
-                                    imageUrl: widget.profile.coverUrl!,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, _, _) =>
-                                        const SizedBox.shrink(),
-                                  )
-                                : null,
+                            ? CachedNetworkImage(
+                                imageUrl: widget.profile.coverUrl!,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              )
+                            : null,
                       ),
                     ),
                   ),
@@ -209,7 +219,8 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                     right: 10,
                     bottom: 44, // 10 px above the cover's bottom edge
                     child: _CameraButton(
-                        onTap: () => _pickImage(isCover: true)),
+                      onTap: () => _pickImage(isCover: true),
+                    ),
                   ),
                   Positioned(
                     left: 14,
@@ -298,7 +309,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Text('Save changes'),
               ),
@@ -327,8 +340,11 @@ class _CameraButton extends StatelessWidget {
         child: const SizedBox(
           width: 32,
           height: 32,
-          child: Icon(Icons.camera_alt_outlined,
-              size: 18, color: AppColors.forestMid),
+          child: Icon(
+            Icons.camera_alt_outlined,
+            size: 18,
+            color: AppColors.forestMid,
+          ),
         ),
       ),
     );
@@ -349,8 +365,11 @@ class _CameraBadge extends StatelessWidget {
         color: Colors.white,
         border: Border.all(color: AppColors.cardBorder),
       ),
-      child: const Icon(Icons.camera_alt_outlined,
-          size: 14, color: AppColors.forestMid),
+      child: const Icon(
+        Icons.camera_alt_outlined,
+        size: 14,
+        color: AppColors.forestMid,
+      ),
     );
   }
 }

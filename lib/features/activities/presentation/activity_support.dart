@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/logger.dart';
 import '../domain/activity_models.dart';
 
 class VoiceClip {
@@ -37,18 +38,6 @@ class VoiceGuide {
     }
   }
 
-  Future<bool> playFile(String path) async {
-    if (!enabled) return false;
-    await stop();
-    final generation = _generation;
-    try {
-      await _player.play(DeviceFileSource(path));
-      return generation == _generation;
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<void> _playClip(VoiceClip clip, int generation) async {
     final completer = Completer<void>();
     _activeCompletion = completer;
@@ -71,7 +60,9 @@ class VoiceGuide {
       await _player.play(clip.source);
       started = true;
       await completer.future;
-    } catch (_) {
+    } catch (e) {
+      // The step still works without its voice clip.
+      logDebug('Could not play audio clip: $e');
     } finally {
       await stateSub.cancel();
       await completeSub.cancel();
@@ -86,7 +77,9 @@ class VoiceGuide {
     _activeCompletion = null;
     try {
       await _player.stop();
-    } catch (_) {}
+    } catch (_) {
+      // Stopping a player that never started, or is already disposed, is fine.
+    }
   }
 
   void dispose() {

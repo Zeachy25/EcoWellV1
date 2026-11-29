@@ -8,10 +8,9 @@ class PostAuthor {
   final String? avatarUrl;
 
   factory PostAuthor.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['name'] as String?) ?? '').trim();
     return PostAuthor(
-      id: (j['id'] as String?) ?? '',
-      name: raw.isEmpty ? 'EcoWell user' : raw,
+      id: _str(j, 'id'),
+      name: _displayName(j['name']),
       avatarUrl: j['avatar_url'] as String?,
     );
   }
@@ -24,9 +23,8 @@ class Liker {
   final String? avatarUrl;
 
   factory Liker.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['name'] as String?) ?? '').trim();
     return Liker(
-      name: raw.isEmpty ? 'Someone' : raw,
+      name: _displayName(j['name'], 'Someone'),
       avatarUrl: j['avatar_url'] as String?,
     );
   }
@@ -116,11 +114,11 @@ class FeedPost {
     return FeedPost(
       id: j['id'] as String,
       caption: j['caption'] as String?,
-      createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+      createdAt: _localTime(j, 'created_at'),
       author: PostAuthor.fromJson(
         Map<String, dynamic>.from(j['author'] as Map),
       ),
-      placeId: (j['place_id'] as String?) ?? '',
+      placeId: _str(j, 'place_id'),
       placeName: (j['place_name'] as String?) ?? 'Green space',
       placeAddress: j['place_address'] as String?,
       placeScore: (j['place_score'] as num?)?.toDouble(),
@@ -128,15 +126,15 @@ class FeedPost {
         for (final p in (j['photos'] as List<dynamic>? ?? const []))
           p as String,
       ],
-      likeCount: (j['like_count'] as num?)?.toInt() ?? 0,
-      commentCount: (j['comment_count'] as num?)?.toInt() ?? 0,
+      likeCount: _int(j, 'like_count'),
+      commentCount: _int(j, 'comment_count'),
       likedByMe: (j['liked_by_me'] as bool?) ?? false,
       likers: [
         for (final l in (j['likers'] as List<dynamic>? ?? const []))
           Liker.fromJson(Map<String, dynamic>.from(l as Map)),
       ],
-      visitMinutes: (j['visit_minutes'] as num?)?.toInt(),
-      stressReduction: (j['stress_reduction'] as num?)?.toInt(),
+      visitMinutes: _intOrNull(j, 'visit_minutes'),
+      stressReduction: _intOrNull(j, 'stress_reduction'),
       sharedPostId: j['shared_post_id'] as String?,
       sharedPlaceId: j['shared_place_id'] as String?,
       sharedPost: j['shared_post'] is Map
@@ -153,7 +151,17 @@ class FeedPost {
   }
 }
 
-class PostComment {
+/// What the comments sheet shows for any comment (post or place).
+abstract interface class CommentData {
+  String get id;
+  String get userId;
+  String get authorName;
+  String? get authorAvatar;
+  String get body;
+  DateTime get createdAt;
+}
+
+class PostComment implements CommentData {
   const PostComment({
     required this.id,
     required this.userId,
@@ -163,22 +171,27 @@ class PostComment {
     this.authorAvatar,
   });
 
+  @override
   final String id;
+  @override
   final String userId;
+  @override
   final String authorName;
+  @override
   final String? authorAvatar;
+  @override
   final String body;
+  @override
   final DateTime createdAt;
 
   factory PostComment.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['author_name'] as String?) ?? '').trim();
     return PostComment(
       id: j['id'] as String,
-      userId: (j['user_id'] as String?) ?? '',
-      authorName: raw.isEmpty ? 'EcoWell user' : raw,
+      userId: _str(j, 'user_id'),
+      authorName: _displayName(j['author_name']),
       authorAvatar: j['author_avatar'] as String?,
-      body: (j['body'] as String?) ?? '',
-      createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+      body: _str(j, 'body'),
+      createdAt: _localTime(j, 'created_at'),
     );
   }
 }
@@ -216,15 +229,15 @@ class PlaceSocial {
   factory PlaceSocial.fromJson(Map<String, dynamic> j) {
     return PlaceSocial(
       placeId: j['place_id'] as String,
-      likeCount: (j['like_count'] as num?)?.toInt() ?? 0,
-      commentCount: (j['comment_count'] as num?)?.toInt() ?? 0,
+      likeCount: _int(j, 'like_count'),
+      commentCount: _int(j, 'comment_count'),
       likedByMe: (j['liked_by_me'] as bool?) ?? false,
     );
   }
 }
 
 /// A comment on a green space (place_comments table).
-class PlaceComment {
+class PlaceComment implements CommentData {
   const PlaceComment({
     required this.id,
     required this.userId,
@@ -234,11 +247,17 @@ class PlaceComment {
     this.authorAvatar,
   });
 
+  @override
   final String id;
+  @override
   final String userId;
+  @override
   final String authorName;
+  @override
   final String? authorAvatar;
+  @override
   final String body;
+  @override
   final DateTime createdAt;
 
   factory PlaceComment.fromJson(Map<String, dynamic> j) {
@@ -246,14 +265,13 @@ class PlaceComment {
     final author = authorRaw is Map
         ? Map<String, dynamic>.from(authorRaw)
         : null;
-    final raw = ((author?['full_name'] as String?) ?? '').trim();
     return PlaceComment(
       id: j['id'] as String,
-      userId: (j['user_id'] as String?) ?? '',
-      authorName: raw.isEmpty ? 'EcoWell user' : raw,
+      userId: _str(j, 'user_id'),
+      authorName: _displayName(author?['full_name']),
       authorAvatar: author?['avatar_url'] as String?,
-      body: (j['body'] as String?) ?? '',
-      createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+      body: _str(j, 'body'),
+      createdAt: _localTime(j, 'created_at'),
     );
   }
 }
@@ -267,10 +285,9 @@ class FollowedUser {
   final String? avatarUrl;
 
   factory FollowedUser.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['full_name'] as String?) ?? '').trim();
     return FollowedUser(
-      id: (j['user_id'] as String?) ?? (j['id'] as String?) ?? '',
-      name: raw.isEmpty ? 'EcoWell user' : raw,
+      id: (j['user_id'] as String?) ?? _str(j, 'id'),
+      name: _displayName(j['full_name']),
       avatarUrl: j['avatar_url'] as String?,
     );
   }
@@ -313,12 +330,11 @@ class SuggestedUser {
   );
 
   factory SuggestedUser.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['name'] as String?) ?? '').trim();
     return SuggestedUser(
       id: j['id'] as String,
-      name: raw.isEmpty ? 'EcoWell user' : raw,
+      name: _displayName(j['name']),
       avatarUrl: j['avatar_url'] as String?,
-      followers: (j['followers'] as num?)?.toInt() ?? 0,
+      followers: _int(j, 'followers'),
     );
   }
 }
@@ -373,21 +389,20 @@ class MyDayItem {
   final int viewCount;
 
   factory MyDayItem.fromJson(Map<String, dynamic> j) {
-    final raw = ((j['author_name'] as String?) ?? '').trim();
     return MyDayItem(
       id: j['id'] as String,
-      userId: (j['user_id'] as String?) ?? '',
-      authorName: raw.isEmpty ? 'EcoWell user' : raw,
+      userId: _str(j, 'user_id'),
+      authorName: _displayName(j['author_name']),
       authorAvatar: j['author_avatar'] as String?,
       photoPath: j['photo_path'] as String,
       caption: j['caption'] as String?,
       placeName: (j['place_name'] as String?) ?? 'Green space',
-      visitMinutes: (j['visit_minutes'] as num?)?.toInt(),
-      stressReduction: (j['stress_reduction'] as num?)?.toInt(),
-      createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
-      expiresAt: DateTime.parse(j['expires_at'] as String).toLocal(),
+      visitMinutes: _intOrNull(j, 'visit_minutes'),
+      stressReduction: _intOrNull(j, 'stress_reduction'),
+      createdAt: _localTime(j, 'created_at'),
+      expiresAt: _localTime(j, 'expires_at'),
       viewedByMe: (j['viewed_by_me'] as bool?) ?? false,
-      viewCount: (j['view_count'] as num?)?.toInt() ?? 0,
+      viewCount: _int(j, 'view_count'),
     );
   }
 }
@@ -409,3 +424,21 @@ class MyDayStory {
   bool get hasUnseen => items.any((i) => !i.viewedByMe);
   DateTime get latest => items.last.createdAt;
 }
+
+// ---- JSON helpers shared by the models above ------------------------------
+
+/// A display name, or [fallback] when the value is missing or blank.
+String _displayName(Object? value, [String fallback = 'EcoWell user']) {
+  final name = value is String ? value.trim() : '';
+  return name.isEmpty ? fallback : name;
+}
+
+String _str(Map<String, dynamic> j, String key) => (j[key] as String?) ?? '';
+
+int _int(Map<String, dynamic> j, String key) => (j[key] as num?)?.toInt() ?? 0;
+
+int? _intOrNull(Map<String, dynamic> j, String key) =>
+    (j[key] as num?)?.toInt();
+
+DateTime _localTime(Map<String, dynamic> j, String key) =>
+    DateTime.parse(j[key] as String).toLocal();

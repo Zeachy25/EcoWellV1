@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+
+# Project documents and local tool output (keep these out of Git)
+/EcoWell_V9docx.docx
+hs_err_pid*.log

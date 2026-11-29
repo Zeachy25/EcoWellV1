@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/utils/format.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
@@ -24,8 +27,9 @@ class MyDayViewer extends ConsumerStatefulWidget {
 }
 
 class _MyDayViewerState extends ConsumerState<MyDayViewer> {
-  late final PageController _pager =
-      PageController(initialPage: widget.initialIndex);
+  late final PageController _pager = PageController(
+    initialPage: widget.initialIndex,
+  );
   late int _current = widget.initialIndex;
 
   CommunityRepository get _repo => ref.read(communityRepositoryProvider);
@@ -66,7 +70,7 @@ class _MyDayViewerState extends ConsumerState<MyDayViewer> {
     try {
       await _repo.markMyDayViewed(item.id);
     } catch (e) {
-      debugPrint('Mark viewed error: $e');
+      logDebug('Mark viewed error: $e');
     }
   }
 
@@ -75,7 +79,7 @@ class _MyDayViewerState extends ConsumerState<MyDayViewer> {
       await _repo.deleteMyDay(item);
       _close();
     } catch (e) {
-      debugPrint('Delete My Day error: $e');
+      logDebug('Delete My Day error: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not delete this My Day.')),
@@ -138,12 +142,11 @@ class _StoryPage extends StatefulWidget {
 
 class _StoryPageState extends State<_StoryPage>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 6),
-  )..addStatusListener((s) {
-      if (s == AnimationStatus.completed) _next();
-    });
+  late final AnimationController _ctrl =
+      AnimationController(vsync: this, duration: const Duration(seconds: 6))
+        ..addStatusListener((s) {
+          if (s == AnimationStatus.completed) _next();
+        });
 
   int _i = 0;
   bool _ready = false; // current photo is on screen
@@ -228,18 +231,20 @@ class _StoryPageState extends State<_StoryPage>
         content: const Text('This cannot be undone.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
     if (ok == true) {
       await widget.onDelete(_item);
     }
-    if (mounted && ok != true && _ready) _ctrl.forward();
+    if (mounted && ok != true && _ready) unawaited(_ctrl.forward());
   }
 
   String? _visitText(MyDayItem item) {
@@ -249,9 +254,11 @@ class _StoryPageState extends State<_StoryPage>
     }
     final r = item.stressReduction;
     if (r != null) {
-      parts.add(r > 0
-          ? 'Stress score down $r'
-          : (r < 0 ? 'Stress score up ${-r}' : 'Stress score unchanged'));
+      parts.add(
+        r > 0
+            ? 'Stress score down $r'
+            : (r < 0 ? 'Stress score up ${-r}' : 'Stress score unchanged'),
+      );
     }
     return parts.isEmpty ? null : parts.join(' \u00b7 ');
   }
@@ -292,19 +299,24 @@ class _StoryPageState extends State<_StoryPage>
               fit: BoxFit.cover,
               frameBuilder: (_, child, frame, _) {
                 if (frame != null) {
-                  WidgetsBinding.instance
-                      .addPostFrameCallback((_) => _onReady());
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _onReady(),
+                  );
                 }
                 return child;
               },
             ),
             placeholder: (_, _) => const Center(
-                child: CircularProgressIndicator(color: Colors.white)),
+              child: CircularProgressIndicator(color: Colors.white),
+            ),
             errorWidget: (_, _, _) {
               WidgetsBinding.instance.addPostFrameCallback((_) => _onReady());
               return const Center(
-                child: Icon(Icons.broken_image_outlined,
-                    color: Colors.white54, size: 56),
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: Colors.white54,
+                  size: 56,
+                ),
               );
             },
           ),
@@ -348,8 +360,9 @@ class _StoryPageState extends State<_StoryPage>
                         for (var n = 0; n < story.items.length; n++)
                           Expanded(
                             child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(2),
                                 child: AnimatedBuilder(
@@ -361,7 +374,8 @@ class _StoryPageState extends State<_StoryPage>
                                         : (n == _i ? _ctrl.value : 0),
                                     backgroundColor: Colors.white24,
                                     valueColor: const AlwaysStoppedAnimation(
-                                        Colors.white),
+                                      Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -377,9 +391,10 @@ class _StoryPageState extends State<_StoryPage>
                         GestureDetector(
                           onTap: widget.isMine ? null : _openAuthorProfile,
                           child: UserAvatar(
-                              name: story.name,
-                              url: story.avatarUrl,
-                              radius: 17),
+                            name: story.name,
+                            url: story.avatarUrl,
+                            radius: 17,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -406,7 +421,9 @@ class _StoryPageState extends State<_StoryPage>
                               Text(
                                 timeAgo(item.createdAt),
                                 style: const TextStyle(
-                                    color: Colors.white70, fontSize: 12),
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
@@ -415,8 +432,10 @@ class _StoryPageState extends State<_StoryPage>
                           IconButton(
                             tooltip: 'Delete',
                             onPressed: _confirmDelete,
-                            icon: const Icon(Icons.delete_outline,
-                                color: Colors.white),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.white,
+                            ),
                           ),
                         IconButton(
                           tooltip: 'Close',
@@ -462,10 +481,14 @@ class _StoryPageState extends State<_StoryPage>
                           runSpacing: 6,
                           children: [
                             _GlassChip(
-                                icon: Icons.location_on, text: item.placeName),
+                              icon: Icons.location_on,
+                              text: item.placeName,
+                            ),
                             if (visit != null)
                               _GlassChip(
-                                  icon: Icons.self_improvement, text: visit),
+                                icon: Icons.self_improvement,
+                                text: visit,
+                              ),
                           ],
                         ),
                         if (hasCaption)
@@ -485,14 +508,19 @@ class _StoryPageState extends State<_StoryPage>
                             padding: const EdgeInsets.only(top: 12),
                             child: Row(
                               children: [
-                                const Icon(Icons.visibility_outlined,
-                                    size: 16, color: Colors.white70),
+                                const Icon(
+                                  Icons.visibility_outlined,
+                                  size: 16,
+                                  color: Colors.white70,
+                                ),
                                 const SizedBox(width: 6),
                                 Text(
                                   '${formatCount(item.viewCount)} '
                                   '${item.viewCount == 1 ? 'view' : 'views'}',
                                   style: const TextStyle(
-                                      color: Colors.white70, fontSize: 12),
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),

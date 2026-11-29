@@ -3,16 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
-import '../../community/data/community_repository.dart';
-import '../../community/domain/community_models.dart';
-import '../../community/presentation/place_comments_sheet.dart';
-import '../../community/presentation/user_avatar.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
+import '../../community/data/community_repository.dart';
+import '../../community/domain/community_models.dart';
+import '../../community/presentation/comments_sheet.dart';
+import '../../community/presentation/user_avatar.dart';
 import '../domain/geo_utils.dart';
 import '../domain/green_space.dart';
 
@@ -65,7 +66,7 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
         setState(() => _allSocial = cached);
       }
     } catch (e) {
-      debugPrint('Could not read cached location social data: $e');
+      logDebug('Could not read cached location social data: $e');
     }
 
     try {
@@ -76,7 +77,7 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
         _socialFailed = false;
       });
     } catch (e) {
-      debugPrint('Location detail social error: $e');
+      logDebug('Location detail social error: $e');
       if (mounted) setState(() => _socialFailed = true);
     }
   }
@@ -91,7 +92,7 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
         _commentsFailed = false;
       });
     } catch (e) {
-      debugPrint('Location detail comments error: $e');
+      logDebug('Location detail comments error: $e');
       if (!mounted) return;
       setState(() {
         _commentsLoading = false;
@@ -128,7 +129,7 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
       await _community.setPlaceLike(widget.space.id, liked);
       await _community.cachePlaceSocial(_allSocial);
     } catch (e) {
-      debugPrint('Location detail like error: $e');
+      logDebug('Location detail like error: $e');
       if (mounted) {
         setState(() => _allSocial[widget.space.id] = previous);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -154,7 +155,7 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
           _allSocial[widget.space.id] = _social.copyWith(commentCount: count);
         });
         _community.cachePlaceSocial(_allSocial).catchError((Object error) {
-          debugPrint('Could not cache location comments count: $error');
+          logDebug('Could not cache location comments count: $error');
         });
         _loadComments();
       },

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/consent_checkbox_field.dart';
 import '../data/auth_repository.dart';
+import 'widgets/auth_form_widgets.dart';
 
 /// Shown after login when the profile is missing the birthdate (Google
 /// sign-in) and/or the Privacy Policy consent.
@@ -32,18 +33,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   }
 
   Future<void> _pickBirthdate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _birthdate ?? DateTime(now.year - 25, now.month, now.day),
-      firstDate: DateTime(1900),
-      lastDate: now,
-      helpText: 'Select your birthdate',
-    );
-    if (picked == null) return;
+    final picked = await showBirthdatePicker(context, _birthdate);
+    if (picked == null || !mounted) return;
     setState(() {
       _birthdate = picked;
-      _birthdateText.text = picked.toIso8601String().substring(0, 10);
+      _birthdateText.text = formatBirthdate(picked);
     });
   }
 
@@ -51,14 +45,17 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      await ref.read(authRepositoryProvider).completeProfile(
+      await ref
+          .read(authRepositoryProvider)
+          .completeProfile(
             birthdate: widget.needsBirthdate ? _birthdate : null,
           );
       if (mounted) context.go('/home');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(friendlyAuthError(e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyAuthError(e))));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -76,18 +73,23 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
               key: _formKey,
               child: Column(
                 children: [
-                  Icon(Icons.verified_user_outlined,
-                      size: 64, color: scheme.primary),
+                  Icon(
+                    Icons.verified_user_outlined,
+                    size: 64,
+                    color: scheme.primary,
+                  ),
                   const SizedBox(height: 8),
-                  Text('One last step',
-                      style: Theme.of(context).textTheme.headlineSmall),
+                  Text(
+                    'One last step',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     widget.needsBirthdate
                         ? 'EcoWell is for users aged 18 to 60. Please enter '
-                            'your birthdate and review our privacy terms.'
+                              'your birthdate and review our privacy terms.'
                         : 'Please review and accept our privacy terms to '
-                            'continue.',
+                              'continue.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 32),
@@ -118,7 +120,8 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                         ? const SizedBox(
                             height: 22,
                             width: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2))
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Text('Continue'),
                   ),
                   const SizedBox(height: 12),

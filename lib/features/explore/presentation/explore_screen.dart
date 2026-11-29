@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
-import '../../community/presentation/comments_sheet.dart';
 import '../../community/presentation/create_my_day_screen.dart';
 import '../../community/presentation/my_day_row.dart';
 import '../../community/presentation/my_day_viewer.dart';
+import '../../community/presentation/post_actions.dart';
 import '../../community/presentation/post_card.dart';
-import '../../community/presentation/share_sheet.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../home/data/profile_providers.dart';
 
@@ -27,7 +27,8 @@ class ExploreScreen extends ConsumerStatefulWidget {
   ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+class _ExploreScreenState extends ConsumerState<ExploreScreen>
+    with PostActions<ExploreScreen> {
   static const _pageSize = 20;
 
   final _scroll = ScrollController();
@@ -85,7 +86,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _loading = false;
       });
     } catch (e) {
-      debugPrint('Feed error: $e');
+      logDebug('Feed error: $e');
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -108,7 +109,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _hasMore = list.length >= _pageSize;
       });
     } catch (e) {
-      debugPrint('Feed (more) error: $e');
+      logDebug('Feed (more) error: $e');
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
@@ -125,144 +126,38 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     _load();
   }
 
-  void _replace(FeedPost post) {
-    if (!mounted) return;
-    setState(() {
-      _posts = [for (final p in _posts) p.id == post.id ? post : p];
-    });
-  }
+  // ---- post actions (see PostActions) ------------------------------------
 
-  FeedPost? _find(String id) {
+  @override
+  FeedPost? postById(String id) {
     for (final p in _posts) {
       if (p.id == id) return p;
     }
     return null;
   }
 
-  void _message(String text) {
+  @override
+  void replacePost(FeedPost post) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    setState(() {
+      _posts = [for (final p in _posts) p.id == post.id ? post : p];
+    });
   }
+
+  @override
+  void removePost(FeedPost post) {
+    setState(() => _posts = _posts.where((p) => p.id != post.id).toList());
+  }
+
+  @override
+  void onPostShared() => _load();
 
   /// Actions that write to the server wait for the connection.
-  bool _requireOnline() {
+  @override
+  bool canWritePosts() {
     if (ref.read(isOnlineProvider)) return true;
-    _message('This needs a connection. You are offline right now.');
+    postMessage('This needs a connection. You are offline right now.');
     return false;
-  }
-
-  Future<void> _toggleLike(FeedPost post) async {
-    if (!_requireOnline()) return;
-    final liked = !post.likedByMe;
-    _replace(
-      post.copyWith(
-        likedByMe: liked,
-        likeCount: post.likeCount + (liked ? 1 : -1),
-      ),
-    );
-    try {
-      await _repo.setLike(post.id, liked);
-    } catch (e) {
-      debugPrint('Like error: $e');
-      final current = _find(post.id);
-      if (current != null) {
-        _replace(
-          current.copyWith(
-            likedByMe: !liked,
-            likeCount: current.likeCount + (liked ? -1 : 1),
-          ),
-        );
-      }
-      _message('Could not update your like.');
-    }
-  }
-
-  void _openComments(FeedPost post) {
-    showCommentsSheet(
-      context,
-      post: post,
-      onCountChanged: (n) {
-        final current = _find(post.id);
-        if (current != null) _replace(current.copyWith(commentCount: n));
-      },
-    );
-  }
-
-  Future<void> _share(FeedPost post) async {
-    await openShareForPost(
-      context,
-      post: post,
-      repo: _repo,
-      onShared: () {
-        _message('Shared to your feed.');
-        _load();
-      },
-    );
-  }
-
-  Future<void> _onMenu(FeedPost post, PostMenuAction action) async {
-    if (action == PostMenuAction.delete) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Delete this post?'),
-          content: const Text('This cannot be undone.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _repo.deletePost(post);
-        if (!mounted) return;
-        setState(() => _posts = _posts.where((p) => p.id != post.id).toList());
-      } catch (e) {
-        debugPrint('Delete post error: $e');
-        _message('Could not delete the post.');
-      }
-    } else {
-      final reason = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Why are you reporting this post?',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              for (final r in const [
-                'Inappropriate content',
-                'Spam',
-                'Privacy concern',
-                'Something else',
-              ])
-                ListTile(title: Text(r), onTap: () => Navigator.pop(ctx, r)),
-            ],
-          ),
-        ),
-      );
-      if (reason == null) return;
-      try {
-        await _repo.reportPost(post.id, reason);
-        _message('Thanks for letting us know. We will review it.');
-      } catch (e) {
-        debugPrint('Report error: $e');
-        _message('You already reported this post, or it could not be sent.');
-      }
-    }
   }
 
   Future<void> _loadStories() async {
@@ -271,7 +166,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       if (!mounted) return;
       setState(() => _stories = list);
     } catch (e) {
-      debugPrint('My Day error: $e');
+      logDebug('My Day error: $e');
     }
   }
 
@@ -282,7 +177,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       if (!mounted || request != _followingRequest) return;
       setState(() => _following = list);
     } catch (e) {
-      debugPrint('Following error: $e');
+      logDebug('Following error: $e');
     }
   }
 
@@ -324,27 +219,27 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         builder: (_) => MyDayViewer(stories: _stories, initialIndex: index),
       ),
     );
-    _loadStories(); // refresh rings and view counts
+    unawaited(_loadStories()); // refresh rings and view counts
   }
 
   /// "Share a moment from your visit" adds to My Day (not to the feed).
   Future<void> _createMyDay() async {
-    if (!_requireOnline()) return;
+    if (!canWritePosts()) return;
     final created = await Navigator.of(context, rootNavigator: true).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const CreateMyDayScreen()),
     );
     if (created == true) {
-      _message('Added to your My Day.');
-      _loadStories();
+      postMessage('Added to your My Day.');
+      unawaited(_loadStories());
     }
   }
 
   Future<void> _create() async {
-    if (!_requireOnline()) return;
+    if (!canWritePosts()) return;
     final created = await context.push<bool>('/post/new');
     if (created == true) {
-      _message('Your post is live.');
-      _load();
+      postMessage('Your post is live.');
+      unawaited(_load());
     }
   }
 
@@ -374,16 +269,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: ListView(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            Responsive.horizontalPadding(context),
-            Responsive.size(context, 4),
-            Responsive.horizontalPadding(context),
-            Responsive.size(context, 24),
-          ),
-          children: [
+        child: _feedList(
+          myId: myId,
+          header: [
             // The feed below is the last saved copy while offline.
             if (!online) ...[
               const _OfflineFeedNote(),
@@ -428,14 +316,16 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             ),
             SizedBox(height: Responsive.size(context, 12)),
 
-            ..._buildFeed(myId),
+            ..._feedStates(myId),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _buildFeed(String myId) {
+  /// Loading, error and empty states of the feed (posts come from
+  /// [_feedList]).
+  List<Widget> _feedStates(String myId) {
     if (_loading) {
       return const [
         Padding(
@@ -489,23 +379,48 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         ),
       ];
     }
-    return [
-      for (final post in _posts)
-        PostCard(
-          key: ValueKey(post.id),
-          post: post,
-          isMine: post.author.id == myId,
-          onLike: () => _toggleLike(post),
-          onComments: () => _openComments(post),
-          onShare: () => _share(post),
-          onMenu: (a) => _onMenu(post, a),
-          onAuthorTap: (userId) => context.push('/u/$userId'),
-          onPlaceTap: (space) =>
-              context.push<void>('/location/${space.id}', extra: space),
-        ),
-      if (_loadingMore) const AppLoadingFooter(),
-    ];
+    return const [];
   }
+
+  bool get _showsPosts => !_loading && !_failed && _posts.isNotEmpty;
+
+  /// The whole Explore page as one scroll view: [header] first, then the
+  /// posts. A post card is only built when it scrolls into view, so a long
+  /// feed stays smooth.
+  Widget _feedList({required String myId, required List<Widget> header}) {
+    final posts = _showsPosts ? _posts : const <FeedPost>[];
+    final footer = _showsPosts && _loadingMore ? 1 : 0;
+    return ListView.builder(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        Responsive.horizontalPadding(context),
+        Responsive.size(context, 4),
+        Responsive.horizontalPadding(context),
+        Responsive.size(context, 24),
+      ),
+      itemCount: header.length + posts.length + footer,
+      itemBuilder: (context, i) {
+        if (i < header.length) return header[i];
+        final p = i - header.length;
+        if (p < posts.length) return _postCard(posts[p], myId);
+        return const AppLoadingFooter();
+      },
+    );
+  }
+
+  Widget _postCard(FeedPost post, String myId) => PostCard(
+    key: ValueKey(post.id),
+    post: post,
+    isMine: post.author.id == myId,
+    onLike: () => toggleLike(post),
+    onComments: () => openComments(post),
+    onShare: () => sharePost(post),
+    onMenu: (a) => onPostMenu(post, a),
+    onAuthorTap: (userId) => context.push('/u/$userId'),
+    onPlaceTap: (space) =>
+        context.push<void>('/location/${space.id}', extra: space),
+  );
 }
 
 /// Shown at the top of Explore while offline: what is listed is the last

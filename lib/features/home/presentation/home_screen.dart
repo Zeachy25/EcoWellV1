@@ -3,36 +3,40 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/audio/audio_assets.dart';
+import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/ecowell_logo.dart';
+import '../../activities/presentation/activity_support.dart';
+import '../../announcements/presentation/announcement_bell.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
-import '../../community/presentation/place_comments_sheet.dart';
+import '../../community/presentation/comments_sheet.dart';
 import '../../community/presentation/share_sheet.dart';
 import '../../community/presentation/suggested_users_section.dart';
+import '../../dashboard/data/dashboard_repository.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
-import '../../announcements/presentation/announcement_bell.dart';
-import '../../dashboard/data/dashboard_repository.dart';
-import 'streak_status.dart';
-import '../data/profile_providers.dart';
-import '../../../core/audio/audio_assets.dart';
-import '../../activities/presentation/activity_support.dart';
+import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
+import '../../weather/presentation/weather_card.dart';
 import '../data/greeting_welcome_storage.dart';
 import '../data/name_clip.dart';
+import '../data/profile_providers.dart';
 import 'active_visit_card.dart';
 import 'hero_banner.dart';
 import 'home_search_bar.dart';
-import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
-import '../../weather/presentation/weather_card.dart';
+import 'streak_status.dart';
+
+part 'home_header.dart';
+part 'home_places.dart';
 
 /// Turn the spoken greeting on or off for the whole Home screen.
 const bool _kAutoGreeting = true;
@@ -79,7 +83,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   double? _headerHeight;
   late final ScrollController _scrollController;
   final VoiceGuide _voice = VoiceGuide();
+
+  /// "userId|name" once the name clip exists on the phone.
   String _ensuredKey = '';
+
+  /// Name-clip creation in progress, failed attempts this launch, and when
+  /// the next attempt may start (each ElevenLabs call costs credits).
+  bool _ensuring = false;
+  int _ensureFailures = 0;
+  DateTime? _ensureRetryAt;
+  Timer? _ensureRetryTimer;
+  static const _maxEnsureFailures = 3;
+
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
 
   @override
@@ -91,7 +106,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           if (mounted) setState(() => _prefs = p);
         })
         .catchError((Object e) {
-          debugPrint('Could not open saved settings: $e');
+          logDebug('Could not open saved settings: $e');
         });
     // Re-check the 24-hour window every minute so the countdown stays right
     // and a streak that runs out while the app is open is noticed.
@@ -111,6 +126,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _ticker?.cancel();
     _voice.dispose();
     _searchDebounce?.cancel();
+    _ensureRetryTimer?.cancel();
     homeSearchQuery.removeListener(_onSearchChanged);
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -142,6 +158,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return h < 12 ? 'morning' : (h < 18 ? 'afternoon' : 'evening');
   }
 
+  /// Creates the spoken-name clip in the background. The key is remembered
+  /// only after success; a failure retries after 30 s, then 2 min, up to
+  /// [_maxEnsureFailures] times per launch.
+  Future<void> _ensureNameClip(String uid, String name, String key) async {
+    if (!mounted) {
+      _ensuring = false;
+      return;
+    }
+    final clips = ref.read(nameClipProvider);
+    unawaited(clips.cleanupLegacy(uid));
+    final ok = await clips.ensure(uid, name);
+    _ensuring = false;
+    if (!mounted) return;
+    if (ok) {
+      _ensuredKey = key;
+      _ensureFailures = 0;
+      _ensureRetryAt = null;
+      return;
+    }
+    _ensureFailures++;
+    if (_ensureFailures >= _maxEnsureFailures) {
+      logDebug(
+        'Name clip: giving up for this launch after '
+        '$_ensureFailures failed attempts',
+      );
+      return;
+    }
+    final delay = _ensureFailures == 1
+        ? const Duration(seconds: 30)
+        : const Duration(minutes: 2);
+    _ensureRetryAt = DateTime.now().add(delay);
+    _ensureRetryTimer?.cancel();
+    // Rebuild after the delay so the check in build() runs again.
+    _ensureRetryTimer = Timer(delay + const Duration(seconds: 1), () {
+      if (mounted) setState(() {});
+    });
+  }
+
   Future<void> _speakGreeting() async {
     final name = _latestName.trim();
     if (name.isEmpty || !mounted) return;
@@ -160,7 +214,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         try {
           await clips.ensure(uid, name).timeout(const Duration(seconds: 5));
           namePath = await clips.cachedPath(uid, name);
-        } catch (_) {}
+        } catch (e) {
+          // The greeting plays without the name; the next greeting retries.
+          logDebug('Name clip not ready for the greeting: $e');
+        }
       }
     }
     if (!mounted) return;
@@ -244,7 +301,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         lastVisit.millisecondsSinceEpoch,
       );
     } catch (e) {
-      debugPrint('Could not save the broken streak flag: $e');
+      logDebug('Could not save the broken streak flag: $e');
     }
     if (mounted) setState(() {});
   }
@@ -396,18 +453,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
 
     final ensureKey = '$userId|${name.trim()}';
+    final retryAt = _ensureRetryAt;
     if (online &&
         userId.isNotEmpty &&
         name.trim().isNotEmpty &&
-        _ensuredKey != ensureKey) {
-      _ensuredKey = ensureKey;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          final clips = ref.read(nameClipProvider);
-          unawaited(clips.cleanupLegacy(userId));
-          unawaited(clips.ensure(userId, name));
-        }
-      });
+        _ensuredKey != ensureKey &&
+        !_ensuring &&
+        _ensureFailures < _maxEnsureFailures &&
+        (retryAt == null || DateTime.now().isAfter(retryAt))) {
+      _ensuring = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _ensureNameClip(userId, name, ensureKey),
+      );
     }
 
     // Banner size, used to decide how much green sits behind it.
@@ -627,921 +684,3 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 }
 
 // ─────────────────────────── Header ───────────────────────────
-
-class _Header extends StatelessWidget {
-  final String name;
-  final VoidCallback? onProfile;
-  final VoidCallback? onSpeak;
-
-  const _Header({
-    super.key,
-    required this.name,
-    required this.onProfile,
-    this.onSpeak,
-  });
-
-  static String _greeting() {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning';
-    if (h < 18) return 'Good afternoon';
-    return 'Good evening';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmed = name.trim();
-    final initial = trimmed.isEmpty ? '?' : trimmed[0].toUpperCase();
-    final firstName = trimmed.isEmpty
-        ? ''
-        : trimmed.split(RegExp(r'\s+')).first;
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          Responsive.horizontalPadding(context) + 2,
-          Responsive.size(context, 10),
-          Responsive.horizontalPadding(context) + 2,
-          Responsive.size(context, 14),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top bar: logo + name (left), bell + avatar (right)
-            Row(
-              children: [
-                EcoWellLeafIcon(
-                  size: Responsive.size(context, 26),
-                  color: AppColors.mintGreen,
-                ),
-                SizedBox(width: Responsive.size(context, 8)),
-                Expanded(
-                  child: Text(
-                    'EcoWell',
-                    style: TextStyle(
-                      fontSize: Responsive.fontSize(context, 22),
-                      fontWeight: FontWeight.w700,
-                      fontFamily: 'serif',
-                      color: Colors.white,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ),
-
-                const AnnouncementBell(),
-
-                // Tapping the avatar opens the signed-in user's profile.
-                Semantics(
-                  button: true,
-                  label: 'Open your profile',
-                  child: InkWell(
-                    onTap: onProfile,
-                    customBorder: const CircleBorder(),
-                    child: Container(
-                      width: Responsive.size(context, 38),
-                      height: Responsive.size(context, 38),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.mintGreen,
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        initial,
-                        style: TextStyle(
-                          color: const Color(0xFF143D2B),
-                          fontWeight: FontWeight.w800,
-                          fontSize: Responsive.fontSize(context, 16),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: Responsive.size(context, 10)),
-
-            // Greeting: time of day + first name (generic until it is known).
-            // Tap it to hear it read aloud.
-            Builder(
-              builder: (context) {
-                final greeting = firstName.isEmpty
-                    ? 'Welcome!'
-                    : '${_greeting()}, $firstName';
-                final canSpeak = firstName.isNotEmpty && onSpeak != null;
-                return Semantics(
-                  button: canSpeak,
-                  label: canSpeak ? 'Hear your greeting' : null,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: canSpeak ? onSpeak : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(
-                        greeting,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: Responsive.fontSize(context, 16),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            SizedBox(height: Responsive.size(context, 12)),
-
-            const HomeSearchBar(),
-            // The hero banner is not here. It sits in HomeScreen.
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ───────────────── Streak row ─────────────────
-
-/// One-line streak summary on Home. Tap it to open the streak pop-up.
-/// It shows the streak the user has made, and says plainly when it is at
-/// risk or has ended.
-class _StreakRow extends StatelessWidget {
-  final int streak; // already adjusted: 0 when the streak has ended
-  final StreakStatus status;
-  final String? timeLeft; // e.g. "5 h 20 min"
-  final VoidCallback onTap;
-  const _StreakRow({
-    required this.streak,
-    required this.status,
-    required this.onTap,
-    this.timeLeft,
-  });
-
-  String get _title {
-    switch (status) {
-      case StreakStatus.lost:
-        return 'Streak ended';
-      case StreakStatus.none:
-        return 'Start your streak';
-      default:
-        if (streak <= 0) return 'Start your streak';
-        return '$streak ${streak == 1 ? 'day' : 'days'} streak';
-    }
-  }
-
-  String? get _subtitle {
-    switch (status) {
-      case StreakStatus.lost:
-        return 'Visit today to start a new one';
-      case StreakStatus.atRisk:
-        return timeLeft == null
-            ? 'Visit soon to keep it'
-            : 'Visit within $timeLeft to keep it';
-      case StreakStatus.doneToday:
-        return timeLeft == null
-            ? 'Done for today'
-            : 'Done today · visit again within $timeLeft';
-      case StreakStatus.none:
-        return 'Visit a green space today';
-      case StreakStatus.unknown:
-        return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final lost = status == StreakStatus.lost;
-    final subtitle = _subtitle;
-    return Semantics(
-      button: true,
-      label: subtitle == null ? _title : '$_title. $subtitle',
-      child: Material(
-        color: lost ? AppColors.surfaceMuted : AppColors.orangeLight,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: Responsive.size(context, 14),
-              vertical: Responsive.size(context, 11),
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: lost
-                    ? AppColors.cardBorder
-                    : AppColors.streakOrange.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.local_fire_department,
-                  color: lost ? AppColors.textTertiary : AppColors.streakOrange,
-                  size: 26,
-                ),
-                SizedBox(width: Responsive.size(context, 10)),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: Responsive.fontSize(context, 15),
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: Responsive.fontSize(context, 12),
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: AppColors.textSecondary),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ───────────────── Offline and loading helpers ─────────────────
-
-class _OfflineBanner extends StatelessWidget {
-  final VoidCallback onRetry;
-  const _OfflineBanner({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(Responsive.size(context, 12)),
-      decoration: BoxDecoration(
-        color: AppColors.orangeLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.streakOrange.withValues(alpha: 0.4),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.wifi_off, color: AppColors.streakOrange),
-          SizedBox(width: Responsive.size(context, 10)),
-          Expanded(
-            child: Text(
-              'No connection. Some content could not be loaded.',
-              style: TextStyle(
-                fontSize: Responsive.fontSize(context, 12),
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    );
-  }
-}
-
-/// Soft placeholder block shown where data is still loading.
-class _LoadingBar extends StatelessWidget {
-  final double height;
-  const _LoadingBar({required this.height});
-
-  @override
-  Widget build(BuildContext context) {
-    return Skeleton(height: height, borderRadius: BorderRadius.circular(16));
-  }
-}
-
-/// Two placeholder place cards, shown while places load.
-class _PlaceSkeleton extends StatelessWidget {
-  const _PlaceSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const PlaceCardSkeleton(),
-        SizedBox(height: Responsive.size(context, 14)),
-        const PlaceCardSkeleton(),
-      ],
-    );
-  }
-}
-
-// ───────────────── Sections ─────────────────
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  final String? subtitle;
-  const _SectionHeader({required this.title, this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: _HomeScreenState._pad(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: Responsive.fontSize(context, 18),
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          if (subtitle != null) ...[
-            SizedBox(height: Responsive.size(context, 4)),
-            Text(
-              subtitle!,
-              style: TextStyle(
-                fontSize: Responsive.fontSize(context, 12.5),
-                height: 1.35,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ───────────────── Places (real green spaces + search) ─────────────────
-
-class _PlacesSection extends ConsumerStatefulWidget {
-  const _PlacesSection({this.searchQuery = '', this.searchResults = false});
-
-  final String searchQuery;
-  final bool searchResults;
-
-  @override
-  ConsumerState<_PlacesSection> createState() => _PlacesSectionState();
-}
-
-class _PlacesSectionState extends ConsumerState<_PlacesSection> {
-  final Map<String, PlaceSocial> _placeSocial = {};
-  final Set<String> _likingPlaces = {};
-  bool _socialLoadFailed = false;
-
-  CommunityRepository get _community => ref.read(communityRepositoryProvider);
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPlaceSocial();
-  }
-
-  PlaceSocial _socialFor(String placeId) =>
-      _placeSocial[placeId] ??
-      PlaceSocial(
-        placeId: placeId,
-        likeCount: 0,
-        commentCount: 0,
-        likedByMe: false,
-      );
-
-  Future<void> _loadPlaceSocial() async {
-    try {
-      final cached = await _community.readCachedPlaceSocial();
-      if (mounted && cached != null) {
-        setState(() {
-          _placeSocial
-            ..clear()
-            ..addAll(cached);
-        });
-      }
-    } catch (e) {
-      debugPrint('Could not read cached place social data: $e');
-    }
-
-    try {
-      final social = await _community.fetchPlaceSocial();
-      if (!mounted) return;
-      setState(() {
-        _placeSocial
-          ..clear()
-          ..addAll(social);
-        _socialLoadFailed = false;
-      });
-    } catch (e) {
-      debugPrint('Home place social error: $e');
-      if (mounted) setState(() => _socialLoadFailed = true);
-    }
-  }
-
-  Future<void> _savePlaceSocialSnapshot() async {
-    try {
-      await _community.cachePlaceSocial(
-        Map<String, PlaceSocial>.of(_placeSocial),
-      );
-    } catch (e) {
-      debugPrint('Could not save place social cache: $e');
-    }
-  }
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  bool _requireOnline() {
-    if (ref.read(isOnlineProvider)) return true;
-    _showMessage('This needs a connection. You are offline right now.');
-    return false;
-  }
-
-  Future<void> _toggleLike(String placeId) async {
-    if (!_requireOnline() || _likingPlaces.contains(placeId)) return;
-
-    final previous = _socialFor(placeId);
-    final liked = !previous.likedByMe;
-    setState(() {
-      _likingPlaces.add(placeId);
-      _placeSocial[placeId] = previous.copyWith(
-        likedByMe: liked,
-        likeCount: previous.likeCount + (liked ? 1 : -1),
-      );
-    });
-
-    try {
-      await _community.setPlaceLike(placeId, liked);
-      await _savePlaceSocialSnapshot();
-    } catch (e) {
-      debugPrint('Home place like error: $e');
-      if (mounted) {
-        setState(() => _placeSocial[placeId] = previous);
-        _showMessage(
-          'Could not update this like. Check the Supabase place-social setup.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _likingPlaces.remove(placeId));
-    }
-  }
-
-  void _openComments(String placeId) {
-    if (!_requireOnline()) return;
-    showPlaceCommentsSheet(
-      context,
-      placeId: placeId,
-      onCountChanged: (count) {
-        if (!mounted) return;
-        setState(() {
-          _placeSocial[placeId] = _socialFor(
-            placeId,
-          ).copyWith(commentCount: count);
-        });
-        unawaited(_savePlaceSocialSnapshot());
-      },
-    );
-  }
-
-  Future<void> _sharePlace(GreenSpace space) async {
-    await showPlaceShareSheet(
-      context,
-      place: space,
-      onShareToFeed: (caption) async {
-        await _community.sharePlaceToFeed(placeId: space.id, caption: caption);
-        if (mounted) _showMessage('Shared to your feed.');
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final spacesAsync = ref.watch(greenSpacesProvider);
-
-    return spacesAsync.when(
-      loading: () => Padding(
-        padding: _HomeScreenState._pad(context),
-        child: const _PlaceSkeleton(),
-      ),
-      error: (e, _) => Padding(
-        padding: _HomeScreenState._pad(context),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                widget.searchResults
-                    ? 'We couldn’t load places. Please try again.'
-                    : 'Could not load places.',
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
-            ),
-            TextButton(
-              onPressed: () => ref.invalidate(greenSpacesProvider),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
-      data: (spaces) {
-        final q = widget.searchQuery.trim().toLowerCase();
-        final searching = widget.searchResults && q.isNotEmpty;
-        final filtered = spaces.where((space) {
-          if (!searching) return true;
-          return space.name.toLowerCase().contains(q) ||
-              space.categoryLabel.toLowerCase().contains(q) ||
-              (space.address?.toLowerCase().contains(q) ?? false) ||
-              (space.description?.toLowerCase().contains(q) ?? false);
-        });
-        final matches = searching
-            ? filtered.toList()
-            : filtered.take(5).toList();
-
-        if (matches.isEmpty) {
-          return Padding(
-            padding: _HomeScreenState._pad(
-              context,
-            ).copyWith(top: Responsive.size(context, 24)),
-            child: Column(
-              children: [
-                Icon(
-                  searching ? Icons.search_off : Icons.park_outlined,
-                  size: 44,
-                  color: AppColors.textTertiary,
-                ),
-                SizedBox(height: Responsive.size(context, 10)),
-                Text(
-                  searching
-                      ? 'No places match “${widget.searchQuery.trim()}”'
-                      : 'No green spaces yet',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: Responsive.fontSize(context, 14),
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                if (searching) ...[
-                  SizedBox(height: Responsive.size(context, 4)),
-                  const Text(
-                    'Try a place name, category, or address.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                ],
-              ],
-            ),
-          );
-        }
-
-        final pad = _HomeScreenState._pad(context);
-        final children = <Widget>[
-          if (searching)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                pad.left,
-                0,
-                pad.right,
-                Responsive.size(context, 10),
-              ),
-              child: Text(
-                '${matches.length} ${matches.length == 1 ? 'place' : 'places'} found',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: Responsive.fontSize(context, 13),
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-          if (_socialLoadFailed)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                pad.left,
-                0,
-                pad.right,
-                Responsive.size(context, 10),
-              ),
-              child: Text(
-                _placeSocial.isNotEmpty
-                    ? 'Showing saved like and comment counts. Connect to update them.'
-                    : 'Location likes and comments could not load. Check your connection and Supabase setup.',
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
-            ),
-          for (final s in matches)
-            Padding(
-              padding: EdgeInsets.only(
-                left: pad.left,
-                right: pad.right,
-                bottom: Responsive.size(context, 16),
-              ),
-              child: _PlaceCard(
-                name: s.name,
-                category: s.categoryLabel,
-                address: s.address,
-                onTap: () => context.push<void>('/location/${s.id}', extra: s),
-                rating: s.quietRatingCount > 0
-                    ? s.quietScoreAvg?.toStringAsFixed(1)
-                    : null,
-                imageUrl: s.photoUrl,
-                social: _socialFor(s.id),
-                liking: _likingPlaces.contains(s.id),
-                onLike: () => _toggleLike(s.id),
-                onComments: () => _openComments(s.id),
-                onShare: () => _sharePlace(s),
-              ),
-            ),
-        ];
-        return Column(children: children);
-      },
-    );
-  }
-}
-
-/// Photo first, so the place sells itself. The quiet score sits on the photo,
-/// the name and category sit below it, and the actions line up on the left.
-class _PlaceCard extends StatelessWidget {
-  final String name;
-  final String category;
-  final String? address;
-  final VoidCallback onTap;
-  final String? rating;
-  final String? imageUrl;
-  final PlaceSocial social;
-  final bool liking;
-  final VoidCallback onLike;
-  final VoidCallback onComments;
-  final VoidCallback onShare;
-  const _PlaceCard({
-    required this.name,
-    required this.category,
-    required this.onTap,
-    required this.social,
-    required this.liking,
-    required this.onLike,
-    required this.onComments,
-    required this.onShare,
-    this.address,
-    this.rating,
-    this.imageUrl,
-  });
-
-  Widget _fallback() => Container(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(
-        colors: [Color(0xFF8CE0C7), Color(0xFF2E7D8B)],
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-      ),
-    ),
-    child: const Center(
-      child: Icon(Icons.park, color: Colors.white70, size: 48),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final addr = address?.trim() ?? '';
-    final subtitle = addr.isEmpty ? category : '$category · $addr';
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.cardBorder),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF143D2B).withValues(alpha: 0.07),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: Responsive.size(context, 176),
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  imageUrl == null
-                      ? _fallback()
-                      : CachedNetworkImage(
-                          // Cached, so the places list still has photos offline.
-                          imageUrl: imageUrl!,
-                          fit: BoxFit.cover,
-                          placeholder: (context, url) => _fallback(),
-                          errorWidget: (context, url, error) => _fallback(),
-                        ),
-                  if (rating != null)
-                    Positioned(
-                      top: 12,
-                      right: 12,
-                      child: Semantics(
-                        label: 'Quiet score $rating',
-                        child: ExcludeSemantics(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.star_rounded,
-                                  color: AppColors.amberRating,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  rating!,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                    fontSize: Responsive.fontSize(context, 12),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Quiet Score',
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: Responsive.fontSize(
-                                      context,
-                                      10.5,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                Responsive.size(context, 14),
-                Responsive.size(context, 12),
-                Responsive.size(context, 14),
-                0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: Responsive.fontSize(context, 16),
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: Responsive.size(context, 3)),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        color: AppColors.primaryGreen,
-                        size: 15,
-                      ),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: Responsive.fontSize(context, 12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: Responsive.size(context, 6),
-                vertical: Responsive.size(context, 4),
-              ),
-              child: Row(
-                children: [
-                  // Three equal slots: heart left, comment centered, share right.
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _CardAction(
-                        tooltip: social.likedByMe
-                            ? 'Unlike place'
-                            : 'Like place',
-                        onPressed: liking ? null : onLike,
-                        count: social.likeCount,
-                        icon: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 180),
-                          transitionBuilder: (child, anim) =>
-                              ScaleTransition(scale: anim, child: child),
-                          child: Icon(
-                            social.likedByMe
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            key: ValueKey(social.likedByMe),
-                            color: Colors.red,
-                            size: 22,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: _CardAction(
-                        tooltip: 'Comments',
-                        onPressed: onComments,
-                        count: social.commentCount,
-                        icon: const Icon(
-                          Icons.chat_bubble_outline,
-                          color: AppColors.forestDark,
-                          size: 21,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: IconButton(
-                        tooltip: 'Share place',
-                        onPressed: onShare,
-                        icon: const Icon(
-                          Icons.share_outlined,
-                          color: AppColors.forestDark,
-                          size: 21,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CardAction extends StatelessWidget {
-  final String tooltip;
-  final VoidCallback? onPressed;
-  final int count;
-  final Widget icon;
-  const _CardAction({
-    required this.tooltip,
-    required this.onPressed,
-    required this.count,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: TextButton.icon(
-        onPressed: onPressed,
-        icon: icon,
-        label: Text('$count'),
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-}

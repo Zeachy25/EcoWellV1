@@ -1,14 +1,14 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../logger.dart';
 
 const _noInternet = 'No internet connection. Check your network and try again.';
 
 /// Turns any error from sign-up / login / reset into a short, friendly
 /// message. The raw error is only printed to the debug console.
 String friendlyAuthError(Object error) {
-  debugPrint('Auth error: $error');
+  logDebug('Auth error: $error');
 
   if (error is SocketException) return _noInternet;
 

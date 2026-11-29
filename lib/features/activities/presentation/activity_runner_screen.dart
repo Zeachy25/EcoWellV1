@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/audio_assets.dart';
+import '../../../core/logger.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../visit/data/visit_repository.dart';
 import '../data/activity_repository.dart';
@@ -95,7 +96,7 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
       ref.invalidate(dashboardProvider);
     } catch (e) {
       // Not critical: the user still completed the exercise.
-      debugPrint('Could not save activity: $e');
+      logDebug('Could not save activity: $e');
     }
   }
 
@@ -128,7 +129,7 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
               child: Container(
                 color: _lastError != null
                     ? Colors.red.shade900
-                    : Colors.black.withOpacity(.75),
+                    : Colors.black.withValues(alpha: .75),
                 padding: const EdgeInsets.all(8),
                 child: Text(
                   _lastError != null
@@ -157,8 +158,7 @@ class _ActivityRunnerScreenState extends ConsumerState<ActivityRunnerScreen> {
         TweenAnimationBuilder<double>(
           tween: Tween(end: (_index + 1) / _a.steps.length),
           duration: const Duration(milliseconds: 500),
-          builder: (_, v, __) =>
-              LinearProgressIndicator(value: v, minHeight: 6),
+          builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 6),
         ),
         Expanded(
           child: step.isBreathing

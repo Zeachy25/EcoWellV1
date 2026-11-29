@@ -32,17 +32,20 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
+    final recovery = ref.read(passwordRecoveryProvider.notifier);
     try {
       await ref.read(authRepositoryProvider).updatePassword(_password.text);
-      passwordRecoveryActive = false;
+      recovery.end();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Password updated.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Password updated.')));
       context.go('/home');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(friendlyAuthError(e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyAuthError(e))));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -50,7 +53,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   /// Cancel: leave the reset flow and sign out of the recovery session.
   Future<void> _cancel() async {
-    passwordRecoveryActive = false;
+    ref.read(passwordRecoveryProvider.notifier).end();
     await ref.read(authRepositoryProvider).signOut();
     if (mounted) context.go('/login');
   }
@@ -69,8 +72,10 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                 children: [
                   Icon(Icons.lock_reset, size: 64, color: scheme.primary),
                   const SizedBox(height: 8),
-                  Text('Set a new password',
-                      style: Theme.of(context).textTheme.headlineSmall),
+                  Text(
+                    'Set a new password',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
                   const SizedBox(height: 32),
                   TextFormField(
                     controller: _password,
@@ -81,7 +86,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                           'At least 8 characters, with letters and numbers',
                       suffixIcon: IconButton(
                         icon: Icon(
-                            _obscure ? Icons.visibility : Icons.visibility_off),
+                          _obscure ? Icons.visibility : Icons.visibility_off,
+                        ),
                         onPressed: () => setState(() => _obscure = !_obscure),
                       ),
                     ),
@@ -100,8 +106,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   TextFormField(
                     controller: _confirm,
                     obscureText: _obscure,
-                    decoration:
-                        const InputDecoration(labelText: 'Confirm new password'),
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm new password',
+                    ),
                     validator: (v) =>
                         v != _password.text ? 'Passwords do not match' : null,
                   ),
@@ -112,7 +119,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                         ? const SizedBox(
                             height: 22,
                             width: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2))
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Text('Update password'),
                   ),
                   const SizedBox(height: 12),

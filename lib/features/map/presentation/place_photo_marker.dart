@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../domain/green_space.dart';
 import 'map_helpers.dart';
@@ -50,7 +51,7 @@ Future<BitmapDescriptor?> loadPhotoMarkerIcon(
       codec.dispose();
     }
   } catch (e) {
-    debugPrint('Place marker photo error for $url: $e');
+    logDebug('Place marker photo error for $url: $e');
     return null;
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../map/domain/green_space.dart';
 import 'community_post_details.dart';
@@ -48,8 +49,7 @@ class CommunityPostComposer extends ConsumerStatefulWidget {
       _CommunityPostComposerState();
 }
 
-class _CommunityPostComposerState
-    extends ConsumerState<CommunityPostComposer> {
+class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
   final _picker = ImagePicker();
   final _caption = TextEditingController();
   final List<XFile> _photos = [];
@@ -80,7 +80,7 @@ class _CommunityPostComposerState
       if (picked.isEmpty || !mounted) return;
       setState(() => _photos.addAll(picked.take(room)));
     } catch (e) {
-      debugPrint('Gallery error: $e');
+      logDebug('Gallery error: $e');
       _message('Could not open your photos.');
     }
   }
@@ -97,7 +97,7 @@ class _CommunityPostComposerState
       if (shot == null || !mounted) return;
       setState(() => _photos.add(shot));
     } catch (e) {
-      debugPrint('Camera error: $e');
+      logDebug('Camera error: $e');
       _message('Could not open the camera.');
     }
   }
@@ -127,7 +127,7 @@ class _CommunityPostComposerState
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
-      debugPrint('Create community content error: $e');
+      logDebug('Create community content error: $e');
       _message('Could not share. Check your connection and try again.');
     } finally {
       if (mounted) setState(() => _posting = false);

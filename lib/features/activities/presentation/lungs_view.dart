@@ -88,7 +88,7 @@ class _LungsViewState extends State<LungsView>
           _flowTicker,
           if (widget.ring != null) widget.ring!,
         ]),
-        builder: (_, __) => CustomPaint(
+        builder: (_, _) => CustomPaint(
           painter: _LungsPainter(
             e: widget.expansion.value,
             flowPhase: _flowTicker.value,
@@ -161,8 +161,9 @@ class _LungsPainter extends CustomPainter {
       );
     }
 
-    final s =
-        ringValue != null ? Size(full.width * .74, full.height * .74) : full;
+    final s = ringValue != null
+        ? Size(full.width * .74, full.height * .74)
+        : full;
     canvas.save();
     if (ringValue != null) {
       canvas.translate(full.width * .13, full.height * .13);
@@ -231,8 +232,11 @@ class _LungsPainter extends CustomPainter {
             center: const Alignment(-0.25, -0.15),
             radius: 1.05,
             colors: [
-              Color.lerp(lung, airColor, 0.18 * e)!
-                  .withValues(alpha: .78 + .14 * e),
+              Color.lerp(
+                lung,
+                airColor,
+                0.18 * e,
+              )!.withValues(alpha: .78 + .14 * e),
               lung.withValues(alpha: .88),
               Color.lerp(lung, lungEdge, 0.35)!.withValues(alpha: .92),
             ],
@@ -268,8 +272,7 @@ class _LungsPainter extends CustomPainter {
           const Color(0xFFE11D48),
           const Color(0xFFFB7185),
           e,
-        )!
-            .withValues(alpha: 0.18 + 0.34 * e),
+        )!.withValues(alpha: 0.18 + 0.34 * e),
         drawAlveoli: false,
       );
 
@@ -283,8 +286,11 @@ class _LungsPainter extends CustomPainter {
         depth: 4,
         branchSpread: 0.46,
         asymmetry: -0.06,
-        color: Color.lerp(Colors.white, airColor, 0.5)!
-            .withValues(alpha: 0.28 + 0.48 * e),
+        color: Color.lerp(
+          Colors.white,
+          airColor,
+          0.5,
+        )!.withValues(alpha: 0.28 + 0.48 * e),
         drawAlveoli: true,
       );
 
@@ -435,12 +441,7 @@ class _LungsPainter extends CustomPainter {
             bronchusX,
             bronchusY,
           )
-          ..quadraticBezierTo(
-            (bronchusX + lobeX) / 2,
-            bronchusY,
-            lobeX,
-            lobeY,
-          );
+          ..quadraticBezierTo((bronchusX + lobeX) / 2, bronchusY, lobeX, lobeY);
       } else {
         path = Path()
           ..moveTo(lobeX, lobeY)
@@ -481,10 +482,11 @@ class _LungsPainter extends CustomPainter {
             segment,
             glowPaint
               ..strokeWidth = w * 0.019
-              ..color = (isExhale
-                      ? Color.lerp(airColor, const Color(0xFF99F6E4), 0.45)!
-                      : airColor)
-                  .withValues(alpha: 0.42 * alpha),
+              ..color =
+                  (isExhale
+                          ? Color.lerp(airColor, const Color(0xFF99F6E4), 0.45)!
+                          : airColor)
+                      .withValues(alpha: 0.42 * alpha),
           );
 
           canvas.drawPath(

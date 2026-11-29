@@ -5,44 +5,6 @@ import '../../../core/theme/app_shadows.dart';
 import '../../../core/utils/responsive.dart';
 import 'skeleton.dart';
 
-class HomeSkeleton extends StatelessWidget {
-  const HomeSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final pad = Responsive.horizontalPadding(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(height: Responsive.size(context, 16)),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: pad),
-          child: Skeleton(
-            height: Responsive.size(context, 176),
-            borderRadius: BorderRadius.circular(20),
-          ),
-        ),
-        SizedBox(height: Responsive.size(context, 16)),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: pad),
-          child: Skeleton(
-            height: Responsive.size(context, 56),
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        SizedBox(height: Responsive.size(context, 24)),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: pad),
-          child: SkeletonLine(width: Responsive.size(context, 180), height: 18),
-        ),
-        SizedBox(height: Responsive.size(context, 14)),
-        const PlaceCardSkeleton(),
-      ],
-    );
-  }
-}
-
 class DashboardSkeleton extends StatelessWidget {
   const DashboardSkeleton({super.key});
 
@@ -557,37 +519,6 @@ class ListTileSkeleton extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class LocationDetailSkeleton extends StatelessWidget {
-  const LocationDetailSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      children: [
-        Skeleton(height: 220, borderRadius: BorderRadius.circular(20)),
-        const SizedBox(height: 14),
-        const Skeleton(
-          height: 112,
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-        const SizedBox(height: 12),
-        const Skeleton(
-          height: 96,
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-        const SizedBox(height: 24),
-        const SkeletonLine(width: 140, height: 18),
-        const SizedBox(height: 12),
-        const CommentSkeleton(),
-        const CommentSkeleton(),
-        const CommentSkeleton(),
-      ],
     );
   }
 }

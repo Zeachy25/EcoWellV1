@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/announcement_repository.dart';
@@ -62,7 +63,7 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
         if (mounted) setState(() => _progress = progress);
       },
       onError: (Object error) {
-        debugPrint('Release download progress error: $error');
+        logDebug('Release download progress error: $error');
       },
     );
 
@@ -70,7 +71,7 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
       await _service.downloadAndInstall(apkUrl);
       if (mounted) setState(() => _installerOpened = true);
     } on PlatformException catch (error) {
-      debugPrint(
+      logDebug(
         'Release download/install error: ${error.code}: ${error.message}',
       );
       if (!mounted) return;
@@ -81,7 +82,7 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
             : error.message ?? 'Could not download or open the APK installer.';
       });
     } catch (error) {
-      debugPrint('Release download/install error: $error');
+      logDebug('Release download/install error: $error');
       if (mounted) {
         setState(
           () => _error = 'Could not download or open the APK installer.',
@@ -110,11 +111,12 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
       return;
     }
     try {
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
         setState(() => _error = 'Could not open the GitHub release page.');
       }
     } catch (error) {
-      debugPrint('Could not open release page: $error');
+      logDebug('Could not open release page: $error');
       if (mounted) {
         setState(() => _error = 'Could not open the GitHub release page.');
       }

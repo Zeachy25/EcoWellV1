@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-
 import 'package:ecowell/features/visit/domain/visit_models.dart';
 import 'package:ecowell/features/visit/presentation/visit_result_view.dart';
 import 'package:ecowell/shared/widgets/offline_strip.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('offline strip explains that saved content is shown',

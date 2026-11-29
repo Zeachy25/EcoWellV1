@@ -3,12 +3,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/legal.dart';
 import '../../../core/offline/json_cache.dart';
+import '../../../core/offline/offline_database.dart';
 import '../../home/data/greeting_welcome_storage.dart';
+import '../../home/data/name_clip.dart';
+import '../../reminders/data/reminder_scheduler.dart';
 
 class AuthRepository {
-  AuthRepository(this._client, {JsonCache? cache}) : _cache = cache;
+  AuthRepository(this._client, {JsonCache? cache, NameClip? nameClip})
+    : _cache = cache,
+      _nameClip = nameClip;
   final SupabaseClient _client;
   final JsonCache? _cache;
+  final NameClip? _nameClip;
 
   static const minAge = 18;
   static const maxAge = 60;
@@ -22,6 +28,7 @@ class AuthRepository {
     required String password,
     required String fullName,
     required DateTime birthdate,
+    bool aiConsent = false,
   }) async {
     final res = await _client.auth.signUp(
       email: email,
@@ -30,6 +37,8 @@ class AuthRepository {
         'full_name': fullName,
         'birthdate': _formatDate(birthdate),
         'consent_version': kConsentVersion,
+        // Optional Consent B; the sign-up trigger saves it on the profile.
+        'ai_consent': aiConsent,
       },
     );
     await GreetingWelcomeStorage.markPending(res.user?.id ?? '');
@@ -112,11 +121,35 @@ class AuthRepository {
   }
 
   /// Signs out and removes the personal snapshots kept for offline use
-  /// (profile, dashboard, feed, weather). Queued visits are left alone so
-  /// they can still be synced when this user is online again.
+  /// (profile, dashboard, feed, weather) and the recording of the user's
+  /// name. Queued visits are left alone so they can still be synced when
+  /// this user is online again.
   Future<void> signOut() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid != null) await _nameClip?.deleteFor(uid);
+    await ReminderScheduler.cancelAll();
     await _cache?.clearPersonal();
     await _client.auth.signOut();
+  }
+
+  /// Deletes the account and all its data (Data Privacy Act, right to
+  /// erasure): the `delete-account` Edge Function removes the files and
+  /// the user (every table row goes with it), then this phone forgets
+  /// everything it kept. Throws when the server could not delete it.
+  Future<void> deleteAccount() async {
+    final uid = _client.auth.currentUser?.id;
+    await _client.functions.invoke(
+      'delete-account',
+      body: const {'confirm': 'DELETE'},
+    );
+    if (uid != null) {
+      await _nameClip?.deleteFor(uid);
+      await OfflineDatabase.instance.clearUser(uid);
+    }
+    await ReminderScheduler.cancelAll();
+    await _cache?.clearPersonal();
+    // The user no longer exists on the server: only end the local session.
+    await _client.auth.signOut(scope: SignOutScope.local);
   }
 
   static String _formatDate(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -141,5 +174,6 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(
     Supabase.instance.client,
     cache: ref.watch(jsonCacheProvider),
+    nameClip: ref.watch(nameClipProvider),
   ),
 );

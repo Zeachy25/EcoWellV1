@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../weather/data/weather_providers.dart';
 import '../domain/ai_message.dart';
 import '../domain/ai_safety.dart';
 import 'ai_repository.dart';
@@ -11,6 +12,7 @@ class AiChatState {
     this.sending = false,
     this.error,
     this.crisis = false,
+    this.consentRequired = false,
   });
 
   final List<AiMessage> messages;
@@ -19,6 +21,9 @@ class AiChatState {
   final String? error;
   final bool crisis;
 
+  /// The AI service refused because the user has not allowed AI features.
+  final bool consentRequired;
+
   AiChatState copyWith({
     List<AiMessage>? messages,
     bool? loading,
@@ -26,6 +31,7 @@ class AiChatState {
     String? error,
     bool clearError = false,
     bool? crisis,
+    bool? consentRequired,
   }) {
     return AiChatState(
       messages: messages ?? this.messages,
@@ -33,6 +39,7 @@ class AiChatState {
       sending: sending ?? this.sending,
       error: clearError ? null : (error ?? this.error),
       crisis: crisis ?? this.crisis,
+      consentRequired: consentRequired ?? this.consentRequired,
     );
   }
 }
@@ -120,7 +127,11 @@ class AiChatController extends Notifier<AiChatState> {
       }
       if (_disposed) return false;
 
-      final reply = await _repo.sendMessage(text, nearby: nearby);
+      final reply = await _repo.sendMessage(
+        text,
+        nearby: nearby,
+        weather: _weatherText(),
+      );
       if (_disposed) return false;
 
       final withoutOptimistic = state.messages
@@ -177,6 +188,7 @@ class AiChatController extends Notifier<AiChatState> {
             .toList(),
         sending: false,
         error: e.message,
+        consentRequired: e.code == 'ai_consent_required',
       );
       return false;
     } catch (e) {
@@ -193,7 +205,14 @@ class AiChatController extends Notifier<AiChatState> {
   }
 
   void clearError() {
-    state = state.copyWith(clearError: true);
+    state = state.copyWith(clearError: true, consentRequired: false);
+  }
+
+  /// Current weather as short text for the coach, if Home already loaded it.
+  String? _weatherText() {
+    final w = ref.read(weatherProvider).value;
+    if (w == null) return null;
+    return '${w.tempC.round()}°C, ${w.description.toLowerCase()}';
   }
 
   Future<void> addActivityFollowUp({

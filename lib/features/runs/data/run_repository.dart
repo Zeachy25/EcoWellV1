@@ -62,6 +62,8 @@ final runRepositoryProvider = Provider<RunRepository>((ref) {
 
 /// The saved runs of the signed-in user, newest first, straight from the
 /// local database so the list opens offline. Refresh after every save.
-final runHistoryProvider = FutureProvider<List<RunRecord>>((ref) {
+/// Disposed when no screen shows it, so it never keeps an earlier
+/// account's runs in memory after sign-out.
+final runHistoryProvider = FutureProvider.autoDispose<List<RunRecord>>((ref) {
   return ref.watch(runRepositoryProvider).history();
 });

@@ -106,12 +106,13 @@ class _BreathingStepViewState extends State<BreathingStepView>
       widget.voice?.stop();
     } else {
       _phaseCtl.forward();
-      if (_target != null)
+      if (_target != null) {
         _lungs.animateTo(
           _target!,
           duration: Duration(seconds: _secondsLeft),
           curve: Curves.easeInOut,
         );
+      }
     }
   }
 
@@ -183,7 +184,7 @@ class _BreathingStepViewState extends State<BreathingStepView>
                               color: i < _round
                                   ? scheme.primary
                                   : i == _round
-                                  ? scheme.primary.withOpacity(.6)
+                                  ? scheme.primary.withValues(alpha: .6)
                                   : scheme.outlineVariant,
                             ),
                           ),

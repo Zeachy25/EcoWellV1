@@ -1,7 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'config.dart';
 
-String? pendingDeepLink;
-
+/// The app route for a shared-post link (`https://{share host}/post/{id}`),
+/// or null for any other link.
 String? postRouteFromUri(Uri uri) {
   if (uri.scheme != 'https') return null;
 
@@ -17,8 +19,21 @@ String? postRouteFromUri(Uri uri) {
   return '/post/$id';
 }
 
-String? consumePendingDeepLink() {
-  final route = pendingDeepLink;
-  pendingDeepLink = null;
-  return route;
+/// A shared-post route opened while signed out, waiting for sign-in.
+final pendingDeepLinkProvider = NotifierProvider<PendingDeepLink, String?>(
+  PendingDeepLink.new,
+);
+
+class PendingDeepLink extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? route) => state = route;
+
+  /// Returns the waiting route (if any) and forgets it.
+  String? consume() {
+    final route = state;
+    state = null;
+    return route;
+  }
 }

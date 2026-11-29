@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../domain/queued_visit.dart';
 import '../domain/visit_models.dart';
 import 'offline_visit_store.dart';
@@ -22,8 +22,8 @@ class VisitSyncService {
   VisitSyncService({
     required SupabaseClient client,
     required OfflineVisitStore store,
-  })  : _client = client,
-        _store = store;
+  }) : _client = client,
+       _store = store;
 
   final SupabaseClient _client;
   final OfflineVisitStore _store;
@@ -45,10 +45,10 @@ class VisitSyncService {
         await syncVisit(visit);
         synced = true;
       } catch (e) {
-        debugPrint('Visit sync failed (${visit.id}): $e');
+        logDebug('Visit sync failed (${visit.id}): $e');
       }
     }
-    if (synced) debugPrint('Visit sync: sent ${queued.length} queued visit(s)');
+    if (synced) logDebug('Visit sync: sent ${queued.length} queued visit(s)');
     return synced;
   }
 
@@ -65,12 +65,7 @@ class VisitSyncService {
     var v = visit;
 
     if (v.serverVisitId == null) {
-      final created = await _client.from('visits').insert({
-        'user_id': v.userId,
-        'place_id': v.placeId,
-        'entry_time': v.entryTime.toUtc().toIso8601String(),
-      }).select('id').single();
-      v = v.copyWith(serverVisitId: created['id'] as String);
+      v = v.copyWith(serverVisitId: await _createServerRow(v));
       await _store.attachServerId(visit.id, v.serverVisitId!);
     }
 
@@ -98,26 +93,69 @@ class VisitSyncService {
         return null; // still open on the phone, only mirrored on the server
 
       case QueuedVisitStatus.abandoned:
-        await _client.from('visits').update({
-          'status': 'abandoned',
-          'exit_time': DateTime.now().toUtc().toIso8601String(),
-        }).eq('id', v.serverVisitId!);
+        await _client
+            .from('visits')
+            .update({
+              'status': 'abandoned',
+              'exit_time': DateTime.now().toUtc().toIso8601String(),
+            })
+            .eq('id', v.serverVisitId!);
         await _store.remove(visit.id);
         return null;
 
       case QueuedVisitStatus.pendingSync:
         final a = v.postAnswers!;
-        final res = await _client.rpc('finish_visit', params: {
-          'p_visit_id': v.serverVisitId,
-          'p_q1': a[0],
-          'p_q2': a[1],
-          'p_q3': a[2],
-          'p_q4': a[3],
-          'p_quiet_rating': v.quietRating,
-        });
+        final res = await _client.rpc(
+          'finish_visit',
+          params: {
+            'p_visit_id': v.serverVisitId,
+            'p_q1': a[0],
+            'p_q2': a[1],
+            'p_q3': a[2],
+            'p_q4': a[3],
+            'p_quiet_rating': v.quietRating,
+          },
+        );
         await _store.remove(visit.id);
         return VisitResult.fromJson(Map<String, dynamic>.from(res as Map));
     }
+  }
+}
+
+/// Matches a UUID such as the ids `OfflineVisitStore` gives new visits.
+final _uuidPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+);
+
+extension on VisitSyncService {
+  /// Creates the `visits` row and returns its id.
+  ///
+  /// New visits have a UUID as their local id, and the row is created with
+  /// that same id ("insert unless it exists", ON CONFLICT (id) DO NOTHING).
+  /// So if the app dies after the insert but before the id is saved on the
+  /// phone, the retry finds the row instead of creating a second visit. A
+  /// clash on any other unique rule still throws, and the visit stays queued.
+  ///
+  /// Visits queued by an older app version have a "local-..." id, which the
+  /// server cannot use, so they still get a server-generated id.
+  Future<String> _createServerRow(QueuedVisit v) async {
+    final row = {
+      'user_id': v.userId,
+      'place_id': v.placeId,
+      'entry_time': v.entryTime.toUtc().toIso8601String(),
+    };
+    if (!_uuidPattern.hasMatch(v.id)) {
+      final created = await _client
+          .from('visits')
+          .insert(row)
+          .select('id')
+          .single();
+      return created['id'] as String;
+    }
+    await _client
+        .from('visits')
+        .upsert({'id': v.id, ...row}, onConflict: 'id', ignoreDuplicates: true);
+    return v.id;
   }
 }
 

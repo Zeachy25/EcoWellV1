@@ -1,22 +1,22 @@
 abstract final class AudioAssets {
-  static const morningGreeting = 'audio/mornig.mp3';
-  static const afternoonGreeting = 'audio/afternoon.mp3';
-  static const eveningGreeting = 'audio/evening.mp3';
+  static const morningGreeting = 'audio/greeting_morning.mp3';
+  static const afternoonGreeting = 'audio/greeting_afternoon.mp3';
+  static const eveningGreeting = 'audio/greeting_evening.mp3';
   static const welcome = 'audio/welcome.mp3';
-  static const welcomeBack = 'audio/welcomeback.mp3';
+  static const welcomeBack = 'audio/welcome_back.mp3';
 
-  static const breathIn = 'audio/breath in.mp3';
-  static const breathHold = 'audio/Breath_hold.mp3';
-  static const breathOut = 'audio/Breath_out.mp3';
-  static const completion = 'audio/activity_compleation.mp3';
+  static const breathIn = 'audio/breath_in.mp3';
+  static const breathHold = 'audio/breath_hold.mp3';
+  static const breathOut = 'audio/breath_out.mp3';
+  static const completion = 'audio/activity_complete.mp3';
 
-  static const bodyPreparation = 'audio/Body Check_in_ Preparation.mp3';
-  static const handsandArms = 'audio/hands and arms.mp3';
-  static const shouldersandNeck = 'audio/shoulders and neck.mp3';
-  static const bellyandChest = 'audio/belly and chest.mp3';
-  static const feetandLegs = 'audio/feet and legs.mp3';
-  static const faceandJaw = 'audio/face and jaw.mp3';
-  static const wholeBody = 'audio/whole body.mp3';
+  static const bodyPreparation = 'audio/body_check_preparation.mp3';
+  static const handsandArms = 'audio/hands_arms.mp3';
+  static const shouldersandNeck = 'audio/shoulders_neck.mp3';
+  static const bellyandChest = 'audio/belly_chest.mp3';
+  static const feetandLegs = 'audio/feet_legs.mp3';
+  static const faceandJaw = 'audio/face_jaw.mp3';
+  static const wholeBody = 'audio/whole_body.mp3';
   static const sight = 'audio/sight.mp3';
   static const hear = 'audio/hear.mp3';
   static const smell = 'audio/smell.mp3';
@@ -36,11 +36,35 @@ abstract final class AudioAssets {
     }
   }
 
+  /// Clip ids that activity steps can name in the database (`audio` key).
+  static const byKey = <String, String>{
+    'breath_in': breathIn,
+    'breath_hold': breathHold,
+    'breath_out': breathOut,
+    'body_preparation': bodyPreparation,
+    'hands_arms': handsandArms,
+    'shoulders_neck': shouldersandNeck,
+    'belly_chest': bellyandChest,
+    'feet_legs': feetandLegs,
+    'face_jaw': faceandJaw,
+    'whole_body': wholeBody,
+    'sight': sight,
+    'hear': hear,
+    'smell': smell,
+    'taste': taste,
+    'feel': feel,
+  };
+
   static String breathForLabel(String label) {
-    final text = label.toLowerCase();
-    if (text.contains('hold')) return breathHold;
-    if (text.contains('out') || text.contains('exhale')) return breathOut;
-    if (text.contains('in') || text.contains('inhale')) return breathIn;
+    final words = wordsOf(label);
+    if (words.contains('hold')) return breathHold;
+    if (words.contains('out') || words.contains('exhale')) return breathOut;
+    if (words.contains('in') || words.contains('inhale')) return breathIn;
     return '';
   }
+
+  /// The lowercase words of [text], so "Warm up" never matches "arm".
+  static List<String> wordsOf(String text) => RegExp(
+    r'[a-z]+',
+  ).allMatches(text.toLowerCase()).map((m) => m.group(0)!).toList();
 }

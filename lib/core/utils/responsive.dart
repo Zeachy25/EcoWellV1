@@ -21,10 +21,6 @@ class Responsive {
   static double screenHeight(BuildContext context) =>
       MediaQuery.sizeOf(context).height;
 
-  /// Returns the top safe area inset (status bar / notch).
-  static double topPadding(BuildContext context) =>
-      MediaQuery.paddingOf(context).top;
-
   /// Returns the bottom safe area inset (home indicator).
   static double bottomPadding(BuildContext context) =>
       MediaQuery.paddingOf(context).bottom;
@@ -66,10 +62,5 @@ class Responsive {
     if (screenW < 390) return 14.0;
     if (screenW < 420) return 16.0;
     return 20.0;
-  }
-
-  /// Common bottom padding for screens with a floating bottom nav bar.
-  static double bottomNavClearance(BuildContext context) {
-    return 90.0 + bottomPadding(context);
   }
 }

@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/logger.dart';
 import '../../../core/ors_config.dart';
 
 class DestinationGeocoderException implements Exception {
@@ -16,10 +16,7 @@ class DestinationGeocoderException implements Exception {
 }
 
 class GeocodedDestination {
-  const GeocodedDestination({
-    required this.point,
-    required this.label,
-  });
+  const GeocodedDestination({required this.point, required this.label});
 
   final LatLng point;
   final String? label;
@@ -60,21 +57,22 @@ class DestinationGeocoder {
           )
           .timeout(const Duration(seconds: 8));
     } catch (e) {
-      debugPrint('Destination geocoding network error: $e');
+      logDebug('Destination geocoding network error: $e');
       throw DestinationGeocoderException(
         'Could not look up the destination right now.',
       );
     }
 
     if (res.statusCode != 200) {
-      debugPrint('Destination geocoding error ${res.statusCode}: ${res.body}');
+      logDebug('Destination geocoding error ${res.statusCode}: ${res.body}');
       throw DestinationGeocoderException(
         'Could not look up the destination right now.',
       );
     }
 
     try {
-      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final data =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
       final features = data['features'] as List<dynamic>? ?? const [];
 
       GeocodedDestination? best;
@@ -112,7 +110,7 @@ class DestinationGeocoder {
       if (best == null || bestDistance > _maxDistanceMeters) return null;
       return best;
     } catch (e) {
-      debugPrint('Destination geocoding parse error: $e');
+      logDebug('Destination geocoding parse error: $e');
       throw DestinationGeocoderException(
         'Could not read the destination lookup result.',
       );

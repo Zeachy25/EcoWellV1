@@ -4,12 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
+import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../ai/data/ai_consent_repository.dart';
+import '../../ai/data/ai_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../home/data/profile_providers.dart';
-import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../map/domain/green_space.dart';
+import '../../reminders/data/reminder_scheduler.dart';
+import '../../weather/data/weather_providers.dart';
 import '../data/offline_visit_store.dart';
 import '../data/visit_providers.dart';
 import '../data/visit_repository.dart';
@@ -39,6 +44,10 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   VisitResult? _result;
   bool _busy = false;
   bool _pendingSync = false;
+
+  /// The AI coach's note about this visit (10.1), loaded after the result.
+  String? _aiSummary;
+  bool _aiSummaryLoading = false;
   Timer? _timer;
   Duration _elapsed = Duration.zero;
 
@@ -76,7 +85,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       });
       if (v.hasPre) _startTimer();
     } catch (e) {
-      debugPrint('Start visit error: $e');
+      logDebug('Start visit error: $e');
       if (mounted) setState(() => _step = _Step.error);
     }
   }
@@ -102,7 +111,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       setState(() => _step = _Step.active);
       _startTimer();
     } catch (e) {
-      debugPrint('Save pre-assessment error: $e');
+      logDebug('Save pre-assessment error: $e');
       _message('Could not save your answers. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -125,34 +134,72 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
 
   Future<void> _submitRating(int rating) async {
     setState(() => _busy = true);
+    // Read these now: after an await the screen may already be gone, and the
+    // visit still has to be closed everywhere even then.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(offlineVisitStoreProvider);
+    final geofence = ref.read(geofenceServiceProvider);
+    final reminders = ref.read(reminderSchedulerProvider);
+    final visitId = _visit!.id;
     try {
       final prevStreak = await _previousStreak();
-      final r = await _repo.finishVisit(_visit!.id, _postAnswers!, rating);
+      final r = await _repo.finishVisit(visitId, _postAnswers!, rating);
       _timer?.cancel();
-      if (!mounted) return;
       // Still on the phone? Then the result is local and the queue will
       // upload the visit when the connection returns.
-      final pending =
-          await ref.read(offlineVisitStoreProvider).find(_visit!.id) != null;
-      ref.invalidate(profileProvider); // refresh the streak on Home
-      ref.invalidate(dashboardProvider);
-      ref.read(geofenceServiceProvider).onVisitClosed();
-      ref.invalidate(activeVisitProvider);
+      final pending = await store.find(visitId) != null;
+      container.invalidate(profileProvider); // refresh the streak on Home
+      container.invalidate(dashboardProvider);
+      geofence.onVisitClosed();
+      container.invalidate(activeVisitProvider);
+      // New visit history: today's streak reminder is no longer needed.
+      unawaited(reminders.reschedule());
+      if (!mounted) return;
       setState(() {
         _result = r;
         _pendingSync = pending;
         _step = _Step.result;
       });
+      // Only for a visit the server has (the note is saved with it).
+      if (!pending) unawaited(_loadAiSummary(r, visitId, rating));
       // Celebrate only when the server confirmed a higher streak.
       if (!pending && r.streakCount > prevStreak && mounted) {
         await showStreakPopup(context, r.streakCount);
       }
     } catch (e) {
-      debugPrint('Finish visit error: $e');
+      logDebug('Finish visit error: $e');
       _message('Could not save your visit. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Asks the AI coach for a short note about the finished visit, when the
+  /// user allowed AI features. Any failure just means no note is shown.
+  Future<void> _loadAiSummary(VisitResult r, String visitId, int rating) async {
+    final ai = ref.read(aiRepositoryProvider);
+    final consented = await ref
+        .read(aiConsentProvider.future)
+        .catchError((Object _) => false);
+    if (!consented || !mounted) return;
+    final w = ref.read(weatherProvider).value;
+    setState(() => _aiSummaryLoading = true);
+    final summary = await ai.summarizeVisit(
+      visitId: visitId,
+      placeName: widget.space.name,
+      preScore: r.preScore,
+      postScore: r.postScore,
+      minutes: DateTime.now().difference(_visit!.entryTime).inMinutes,
+      quietRating: rating,
+      weather: w == null
+          ? null
+          : '${w.tempC.round()}°C, ${w.description.toLowerCase()}',
+    );
+    if (!mounted) return;
+    setState(() {
+      _aiSummary = summary;
+      _aiSummaryLoading = false;
+    });
   }
 
   Future<void> _cancelVisit() async {
@@ -173,14 +220,16 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final geofence = ref.read(geofenceServiceProvider);
     try {
       await _repo.abandonVisit(_visit!.id);
-      ref.read(geofenceServiceProvider).onVisitClosed();
-      ref.invalidate(activeVisitProvider);
+      geofence.onVisitClosed();
+      container.invalidate(activeVisitProvider);
       if (mounted) context.pop();
     } catch (e) {
-      debugPrint('Abandon visit error: $e');
+      logDebug('Abandon visit error: $e');
       _message('Could not cancel the visit. Please try again.');
     }
   }
@@ -270,6 +319,8 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
         return VisitResultView(
           result: _result!,
           pendingSync: _pendingSync,
+          aiSummary: _aiSummary,
+          aiSummaryLoading: _aiSummaryLoading,
           onDone: () => context.pop(),
         );
     }

@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/logger.dart';
 import '../../../core/ors_config.dart';
 import '../domain/route_models.dart';
 
@@ -20,10 +20,10 @@ enum TravelMode { walking, cycling, driving }
 
 extension TravelModeX on TravelMode {
   String get orsProfile => switch (this) {
-        TravelMode.walking => 'foot-walking',
-        TravelMode.cycling => 'cycling-regular',
-        TravelMode.driving => 'driving-car',
-      };
+    TravelMode.walking => 'foot-walking',
+    TravelMode.cycling => 'cycling-regular',
+    TravelMode.driving => 'driving-car',
+  };
 }
 
 /// Walking directions from openrouteservice (OpenStreetMap data).
@@ -38,15 +38,7 @@ class OrsRoutingService {
       route.distanceMeters + turnPenaltyMeters * route.steps.length;
 
   static RouteInfo pickBestRoute(RouteInfo recommended, RouteInfo shortest) =>
-      scoreRoute(recommended) <= scoreRoute(shortest)
-          ? recommended
-          : shortest;
-
-  Future<RouteInfo> walkingRoute({
-    required LatLng from,
-    required LatLng to,
-  }) =>
-      route(from: from, to: to, mode: TravelMode.walking);
+      scoreRoute(recommended) <= scoreRoute(shortest) ? recommended : shortest;
 
   Future<RouteInfo> bestWalkingRoute({
     required LatLng from,
@@ -66,7 +58,7 @@ class OrsRoutingService {
         errors.add(e);
         return null;
       } catch (e) {
-        debugPrint('ORS $preference request failed: $e');
+        logDebug('ORS $preference request failed: $e');
         errors.add(RoutingException('Could not get directions right now.'));
         return null;
       }
@@ -87,13 +79,13 @@ class OrsRoutingService {
     final chosen = recommended == null
         ? shortest!
         : shortest == null
-            ? recommended
-            : pickBestRoute(recommended, shortest);
+        ? recommended
+        : pickBestRoute(recommended, shortest);
     final chosenName = identical(chosen, recommended)
         ? _preferenceRecommended
         : _preferenceShortest;
 
-    debugPrint(
+    logDebug(
       'ORS walking candidates: '
       'recommended=${_candidateSummary(recommended)}, '
       'shortest=${_candidateSummary(shortest)}, '
@@ -148,7 +140,7 @@ class OrsRoutingService {
           )
           .timeout(const Duration(seconds: 20));
     } catch (e) {
-      debugPrint('Routing network error: $e');
+      logDebug('Routing network error: $e');
       throw RoutingException(
         'Could not reach the routing service. Check your connection.',
       );
@@ -158,12 +150,12 @@ class OrsRoutingService {
       try {
         return _parse(utf8.decode(res.bodyBytes));
       } catch (e) {
-        debugPrint('Routing parse error: $e');
+        logDebug('Routing parse error: $e');
         throw RoutingException('Could not read the route. Please try again.');
       }
     }
 
-    debugPrint('Routing error ${res.statusCode}: ${res.body}');
+    logDebug('Routing error ${res.statusCode}: ${res.body}');
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw RoutingException(
         'The routing key is not valid. Check lib/core/ors_config.dart.',
@@ -180,7 +172,9 @@ class OrsRoutingService {
       final body = jsonDecode(utf8.decode(res.bodyBytes));
       final err = body is Map ? body['error'] : null;
       if (err is Map && err['code'] is num) code = (err['code'] as num).toInt();
-    } catch (_) {}
+    } catch (_) {
+      // Not a JSON error body; the HTTP status below still explains it.
+    }
 
     if (code == 2010) {
       throw RoutingException('No walking route was found near here.');
@@ -218,15 +212,17 @@ class OrsRoutingService {
         final wp = s['way_points'];
         if (wp is! List || wp.length < 2) continue;
 
-        steps.add(RouteStep(
-          instruction: (s['instruction'] as String?) ?? '',
-          distance: (s['distance'] as num?)?.toDouble() ?? 0,
-          duration: (s['duration'] as num?)?.toDouble() ?? 0,
-          type: (s['type'] as num?)?.toInt() ?? 6,
-          name: s['name'] as String?,
-          startIndex: (wp[0] as num).toInt(),
-          endIndex: (wp[1] as num).toInt(),
-        ));
+        steps.add(
+          RouteStep(
+            instruction: (s['instruction'] as String?) ?? '',
+            distance: (s['distance'] as num?)?.toDouble() ?? 0,
+            duration: (s['duration'] as num?)?.toDouble() ?? 0,
+            type: (s['type'] as num?)?.toInt() ?? 6,
+            name: s['name'] as String?,
+            startIndex: (wp[0] as num).toInt(),
+            endIndex: (wp[1] as num).toInt(),
+          ),
+        );
       }
     }
 

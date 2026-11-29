@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/config.dart';
@@ -9,14 +10,14 @@ import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/ecowell_logo.dart';
 import '../../onboarding/data/onboarding_storage.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
+class _SplashScreenState extends ConsumerState<SplashScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _animController;
   late Animation<double> _scaleAnim;
@@ -32,9 +33,10 @@ class _SplashScreenState extends State<SplashScreen>
     _scaleAnim = Tween<double>(begin: 0.8, end: 1.0).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeOutBack),
     );
-    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.easeIn),
-    );
+    _fadeAnim = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _animController, curve: Curves.easeIn));
     _animController.forward();
 
     _route();
@@ -47,7 +49,9 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
 
     if (supabase.auth.currentSession != null) {
-      context.go(consumePendingDeepLink() ?? '/home');
+      context.go(
+        ref.read(pendingDeepLinkProvider.notifier).consume() ?? '/home',
+      );
     } else if (!seenOnboarding) {
       context.go('/onboarding');
     } else {

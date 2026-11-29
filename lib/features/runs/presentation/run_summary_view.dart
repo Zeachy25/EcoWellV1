@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../domain/run_models.dart';
@@ -66,7 +67,7 @@ class _RunSummaryViewState extends State<RunSummaryView> {
           ),
         );
       } catch (e) {
-        debugPrint('Map bounds error: $e');
+        logDebug('Map bounds error: $e');
       }
     });
   }
@@ -87,8 +88,11 @@ class _RunSummaryViewState extends State<RunSummaryView> {
             color: AppColors.surfaceMuted,
             child: points.isEmpty
                 ? const Center(
-                    child: Icon(Icons.route_outlined,
-                        size: 56, color: AppColors.textTertiary),
+                    child: Icon(
+                      Icons.route_outlined,
+                      size: 56,
+                      color: AppColors.textTertiary,
+                    ),
                   )
                 : GoogleMap(
                     initialCameraPosition: CameraPosition(
@@ -164,7 +168,11 @@ class _RunSummaryViewState extends State<RunSummaryView> {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.textTheme});
+  const _Stat({
+    required this.label,
+    required this.value,
+    required this.textTheme,
+  });
 
   final String label;
   final String value;

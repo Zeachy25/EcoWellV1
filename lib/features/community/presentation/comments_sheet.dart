@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
@@ -10,9 +11,67 @@ import '../domain/community_models.dart';
 import 'user_avatar.dart';
 
 /// Opens the comments of a post. [onCountChanged] gets the new total.
+/// The post's author may delete any comment on it.
 Future<void> showCommentsSheet(
   BuildContext context, {
   required FeedPost post,
+  required ValueChanged<int> onCountChanged,
+}) {
+  return _showSheet(
+    context,
+    onCountChanged: onCountChanged,
+    sourceFor: (repo) => CommentsSource(
+      what: 'comment',
+      load: () => repo.fetchComments(post.id),
+      add: (text) => repo.addComment(post.id, text),
+      delete: repo.deleteComment,
+      moderatorId: post.author.id,
+    ),
+  );
+}
+
+/// Opens the comments of a green space. [onCountChanged] gets the new total.
+Future<void> showPlaceCommentsSheet(
+  BuildContext context, {
+  required String placeId,
+  required ValueChanged<int> onCountChanged,
+}) {
+  return _showSheet(
+    context,
+    onCountChanged: onCountChanged,
+    sourceFor: (repo) => CommentsSource(
+      what: 'place comment',
+      load: () => repo.fetchPlaceComments(placeId),
+      add: (text) => repo.addPlaceComment(placeId, text),
+      delete: repo.deletePlaceComment,
+    ),
+  );
+}
+
+/// Where one comments sheet reads and writes its comments.
+class CommentsSource {
+  const CommentsSource({
+    required this.what,
+    required this.load,
+    required this.add,
+    required this.delete,
+    this.moderatorId,
+  });
+
+  /// For log lines, e.g. "place comment".
+  final String what;
+  final Future<List<CommentData>> Function() load;
+  final Future<void> Function(String text) add;
+  final Future<void> Function(String commentId) delete;
+
+  /// A user who may delete every comment (the post's author), besides each
+  /// comment's own writer.
+  final String? moderatorId;
+}
+
+Future<void> _showSheet(
+  BuildContext context, {
+  required CommentsSource Function(CommunityRepository repo) sourceFor,
   required ValueChanged<int> onCountChanged,
 }) {
   return showModalBottomSheet<void>(
@@ -20,14 +79,15 @@ Future<void> showCommentsSheet(
     isScrollControlled: true,
     showDragHandle: true,
     useSafeArea: true,
-    builder: (_) => _CommentsSheet(post: post, onCountChanged: onCountChanged),
+    builder: (_) =>
+        _CommentsSheet(sourceFor: sourceFor, onCountChanged: onCountChanged),
   );
 }
 
 class _CommentsSheet extends ConsumerStatefulWidget {
-  const _CommentsSheet({required this.post, required this.onCountChanged});
+  const _CommentsSheet({required this.sourceFor, required this.onCountChanged});
 
-  final FeedPost post;
+  final CommentsSource Function(CommunityRepository repo) sourceFor;
   final ValueChanged<int> onCountChanged;
 
   @override
@@ -36,13 +96,19 @@ class _CommentsSheet extends ConsumerStatefulWidget {
 
 class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   final _input = TextEditingController();
-  List<PostComment> _comments = [];
+  List<CommentData> _comments = [];
   bool _loading = true;
   bool _failed = false;
   bool _sending = false;
 
-  CommunityRepository get _repo => ref.read(communityRepositoryProvider);
-  bool get _isPostOwner => widget.post.author.id == _repo.currentUserId;
+  late final CommunityRepository _repo = ref.read(communityRepositoryProvider);
+  late final CommentsSource _source = widget.sourceFor(_repo);
+
+  bool _canDelete(CommentData c) {
+    final me = _repo.currentUserId;
+    if (me.isEmpty) return false;
+    return c.userId == me || _source.moderatorId == me;
+  }
 
   @override
   void initState() {
@@ -62,14 +128,14 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
       _failed = false;
     });
     try {
-      final list = await _repo.fetchComments(widget.post.id);
+      final list = await _source.load();
       if (!mounted) return;
       setState(() {
         _comments = list;
         _loading = false;
       });
     } catch (e) {
-      debugPrint('Comments error: $e');
+      logDebug('Load ${_source.what}s error: $e');
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -83,12 +149,12 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      await _repo.addComment(widget.post.id, text);
+      await _source.add(text);
       _input.clear();
       await _load();
       widget.onCountChanged(_comments.length);
     } catch (e) {
-      debugPrint('Add comment error: $e');
+      logDebug('Add ${_source.what} error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not post your comment.')),
@@ -99,13 +165,14 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     }
   }
 
-  Future<void> _delete(PostComment c) async {
+  Future<void> _delete(CommentData c) async {
     try {
-      await _repo.deleteComment(c.id);
+      await _source.delete(c.id);
+      if (!mounted) return;
       setState(() => _comments = _comments.where((x) => x.id != c.id).toList());
       widget.onCountChanged(_comments.length);
     } catch (e) {
-      debugPrint('Delete comment error: $e');
+      logDebug('Delete ${_source.what} error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not delete the comment.')),
@@ -204,72 +271,91 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       itemCount: _comments.length,
-      itemBuilder: (context, i) {
-        final c = _comments[i];
-        final canDelete = c.userId == _repo.currentUserId || _isPostOwner;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                onTap: () => _openProfile(c.userId),
-                child: UserAvatar(
-                  name: c.authorName,
-                  url: c.authorAvatar,
-                  radius: 16,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      itemBuilder: (context, i) => _CommentRow(
+        comment: _comments[i],
+        canDelete: _canDelete(_comments[i]),
+        onOpenProfile: _openProfile,
+        onDelete: _delete,
+      ),
+    );
+  }
+}
+
+class _CommentRow extends StatelessWidget {
+  const _CommentRow({
+    required this.comment,
+    required this.canDelete,
+    required this.onOpenProfile,
+    required this.onDelete,
+  });
+
+  final CommentData comment;
+  final bool canDelete;
+  final ValueChanged<String> onOpenProfile;
+  final ValueChanged<CommentData> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = comment;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            onTap: () => onOpenProfile(c.userId),
+            child: UserAvatar(
+              name: c.authorName,
+              url: c.authorAvatar,
+              radius: 16,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: GestureDetector(
-                            onTap: () => _openProfile(c.userId),
-                            child: Text(
-                              c.authorName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => onOpenProfile(c.userId),
+                        child: Text(
+                          c.authorName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          timeAgo(c.createdAt),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(c.body),
+                    const SizedBox(width: 8),
+                    Text(
+                      timeAgo(c.createdAt),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                   ],
                 ),
-              ),
-              if (canDelete)
-                IconButton(
-                  tooltip: 'Delete',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _delete(c),
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    size: 20,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-            ],
+                const SizedBox(height: 2),
+                Text(c.body),
+              ],
+            ),
           ),
-        );
-      },
+          if (canDelete)
+            IconButton(
+              tooltip: 'Delete',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onDelete(c),
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
