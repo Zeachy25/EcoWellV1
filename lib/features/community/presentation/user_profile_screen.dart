@@ -8,26 +8,30 @@ import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
+import '../../../core/theme/status_bar.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
+import '../../../shared/widgets/full_screen_image_viewer.dart';
+import '../../../shared/widgets/offline_note.dart';
+import '../../../shared/widgets/underline_tabs.dart';
 import '../data/community_repository.dart';
 import '../data/user_profile_repository.dart';
 import '../domain/community_models.dart';
 import '../domain/user_profile.dart';
 import 'edit_profile_sheet.dart';
-import 'home_widgets.dart';
 import 'post_actions.dart';
 import 'post_card.dart';
 import 'user_avatar.dart';
 
 part 'user_profile_widgets.dart';
 
-/// A Facebook-style profile of any EcoWell user: cover photo, profile
-/// picture, name, follower/following counts, "Joined" date, bio, photos
-/// grid, then the posts they shared. Your own profile additionally offers
-/// Edit profile and Need help now.
+/// The profile of any EcoWell user: a large cover photo with the profile
+/// picture overlapping it, name, "Joined" date, bio, Posts / Followers /
+/// Following counts, then Posts and Photos tabs. Your own profile offers
+/// Edit profile, a cover-photo button and Need help now; someone else's
+/// offers Follow.
 class UserProfileScreen extends ConsumerStatefulWidget {
   const UserProfileScreen({
     super.key,
@@ -51,6 +55,9 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
   List<FeedPost> _posts = [];
   bool _postsLoading = true;
   bool _postsFailed = false;
+
+  /// 0 = Posts, 1 = Photos.
+  int _tab = 0;
 
   /// Optimistic copy shown while a follow request is in flight; it is
   /// dropped as soon as the refreshed profile arrives from the server.
@@ -170,114 +177,27 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     });
 
     final profile = _followOverride ?? async.value;
-    final myId = _repo.currentUserId;
-    final isMe = widget.userId == myId;
+    final isMe = widget.userId == _repo.currentUserId;
     final title = profile?.name.isNotEmpty == true
         ? profile!.name
         : (widget.name.isEmpty ? 'Profile' : widget.name);
 
     if (profile == null && async.isLoading) {
-      return Scaffold(
-        backgroundColor: context.eco.background,
-        appBar: _appBar(title, isMe: false, profile: null),
-        body: const ProfileSkeleton(),
-      );
+      return _simplePage(title, const ProfileSkeleton());
     }
     if (profile == null && async.hasError) {
-      final client = Supabase.instance.client;
-      final isMe = widget.userId == client.auth.currentUser?.id;
+      // Your own profile still opens offline from the sign-in details,
+      // in the same layout.
       if (isMe) {
-        final user = client.auth.currentUser;
-        final meta = user?.userMetadata ?? const {};
-        final name = widget.name.isNotEmpty
-            ? widget.name
-            : (meta['full_name'] ??
-                  meta['name'] ??
-                  meta['display_name'] ??
-                  (user?.email?.split('@').first) ??
-                  'Profile');
-        final avatar =
-            widget.avatarUrl ?? (meta['avatar_url'] ?? meta['picture']);
-        final pref = UserProfile(
-          id: widget.userId,
-          name: name ?? 'Profile',
-          avatarUrl: avatar as String?,
-          coverUrl: null,
-          bio: null,
-          joinedAt: user?.createdAt != null
-              ? DateTime.tryParse(user!.createdAt)
-              : null,
-          followerCount: 0,
-          followingCount: 0,
-          postCount: 0,
-          followedByMe: false,
-        );
-        return Scaffold(
-          backgroundColor: context.eco.background,
-          appBar: _appBar(name ?? 'Profile', isMe: true, profile: pref),
-          body: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    UserAvatar(
-                      name: pref.name,
-                      url: pref.avatarUrl,
-                      radius: 36,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            pref.name,
-                            style: TextStyle(
-                              fontSize: Responsive.fontSize(context, 18),
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Offline · showing basic profile info',
-                            style: TextStyle(color: context.eco.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => _editProfile(pref),
-                      child: const Text('Edit profile'),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-              Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: Responsive.size(context, 16),
-                ),
-                child: Text(
-                  'Posts',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: Responsive.fontSize(context, 16),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ..._buildPosts(pref, true),
-            ],
-          ),
+        return _profilePage(
+          _basicOwnProfile(),
+          isMe: true,
+          offlineMessage: 'You are offline. Showing basic profile info.',
         );
       }
-      return Scaffold(
-        backgroundColor: context.eco.background,
-        appBar: _appBar(title, isMe: false, profile: null),
-        body: _ProfileMessage(
+      return _simplePage(
+        title,
+        _ProfileMessage(
           icon: Icons.cloud_off,
           text:
               'Could not load this profile. Check your connection '
@@ -288,347 +208,201 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
       );
     }
     if (profile == null) {
-      return Scaffold(
-        backgroundColor: context.eco.background,
-        appBar: _appBar('Profile', isMe: false, profile: null),
-        body: const _ProfileMessage(
+      return _simplePage(
+        'Profile',
+        const _ProfileMessage(
           icon: Icons.person_search_outlined,
           text: 'This profile could not be found.',
         ),
       );
     }
+    return _profilePage(
+      profile,
+      isMe: isMe,
+      offlineMessage: online
+          ? null
+          : 'You are offline. Showing the last saved info.',
+    );
+  }
 
-    final photos = <String>[
-      for (final post in _posts) ...post.photoPaths,
-    ].take(9).toList();
-
+  /// Loading and error states keep a plain app bar with a back button.
+  Widget _simplePage(String title, Widget body) {
     return Scaffold(
       backgroundColor: context.eco.background,
-      appBar: _appBar(profile.name, isMe: isMe, profile: profile),
+      appBar: AppBar(
+        title: Text(title),
+        backgroundColor: context.eco.background,
+        surfaceTintColor: Colors.transparent,
+      ),
+      body: body,
+    );
+  }
+
+  /// Your own profile built from the sign-in details, for when the
+  /// profile row cannot load (offline with nothing saved yet).
+  UserProfile _basicOwnProfile() {
+    final user = Supabase.instance.client.auth.currentUser;
+    final meta = user?.userMetadata ?? const {};
+    final name = widget.name.isNotEmpty
+        ? widget.name
+        : ((meta['full_name'] ??
+                  meta['name'] ??
+                  meta['display_name'] ??
+                  user?.email?.split('@').first ??
+                  'Profile')
+              as String);
+    final avatar = widget.avatarUrl ?? (meta['avatar_url'] ?? meta['picture']);
+    return UserProfile(
+      id: widget.userId,
+      name: name,
+      avatarUrl: avatar as String?,
+      coverUrl: null,
+      bio: null,
+      joinedAt: user?.createdAt != null
+          ? DateTime.tryParse(user!.createdAt)?.toLocal()
+          : null,
+      followerCount: 0,
+      followingCount: 0,
+      postCount: 0,
+      followedByMe: false,
+    );
+  }
+
+  Widget _profilePage(
+    UserProfile profile, {
+    required bool isMe,
+    String? offlineMessage,
+  }) {
+    final pad = Responsive.horizontalPadding(context);
+    return Scaffold(
+      backgroundColor: context.eco.background,
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
+          padding: EdgeInsets.only(bottom: Responsive.size(context, 24)),
           children: [
-            // A cached profile stays readable offline, with a clear label.
-            if (!online) ...[
-              const _OfflineProfileNote(),
-              SizedBox(height: Responsive.size(context, 12)),
-            ],
-            _buildCoverAndAvatar(profile, isMe),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                Responsive.horizontalPadding(context),
-                Responsive.size(context, 56),
-                Responsive.horizontalPadding(context),
-                Responsive.size(context, 24),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(profile, isMe),
-                  SizedBox(height: Responsive.size(context, 16)),
-                  if (photos.isNotEmpty) ...[
-                    SectionTitle(title: 'Photos'),
-                    SizedBox(height: Responsive.size(context, 12)),
-                    _buildPhotos(photos),
-                    SizedBox(height: Responsive.size(context, 20)),
-                  ],
-                  SectionTitle(title: 'Posts'),
-                  SizedBox(height: Responsive.size(context, 12)),
-                  ..._buildPosts(profile, isMe),
-                ],
-              ),
+            _ProfileHeader(
+              profile: profile,
+              isMe: isMe,
+              postCount: _posts.isNotEmpty && profile.postCount == 0
+                  ? _posts.length
+                  : profile.postCount,
+              onEdit: () => _editProfile(profile),
+              onHelp: () => showCrisisContactsSheet(context),
+              onFollow: () => _toggleFollow(profile),
             ),
+            if (offlineMessage != null)
+              OfflineNote(
+                message: offlineMessage,
+                margin: EdgeInsets.fromLTRB(pad, 0, pad, 12),
+              ),
+            UnderlineTabs(
+              expand: true,
+              tabs: const [
+                UnderlineTab('Posts', icon: Icons.chat_bubble_outline),
+                UnderlineTab('Photos', icon: Icons.grid_view_rounded),
+              ],
+              selected: _tab,
+              onChanged: (i) => setState(() => _tab = i),
+            ),
+            const SizedBox(height: 8),
+            if (_tab == 0)
+              ..._buildPosts(profile, isMe)
+            else
+              _buildPhotos(profile, isMe),
           ],
         ),
       ),
     );
   }
 
-  // ── App bar ────────────────────────────────────────────────────────────
+  // ── Photos tab ─────────────────────────────────────────────────────────
 
-  PreferredSizeWidget _appBar(
-    String title, {
-    required bool isMe,
-    required UserProfile? profile,
-  }) {
-    return AppBar(
-      title: Text(title),
-      centerTitle: false,
-      backgroundColor: context.eco.background,
-      surfaceTintColor: Colors.transparent,
-      actions: [
-        if (isMe && profile != null)
-          PopupMenuButton<String>(
-            tooltip: 'Account',
-            onSelected: (value) {
-              if (value == 'edit') _editProfile(profile);
-              if (value == 'help') showCrisisContactsSheet(context);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'edit',
-                child: Row(
-                  children: [
-                    Icon(Icons.edit_outlined, size: 20),
-                    SizedBox(width: 10),
-                    Text('Edit profile'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'help',
-                child: Row(
-                  children: [
-                    Icon(Icons.support_agent, size: 20),
-                    SizedBox(width: 10),
-                    Text('Need help now'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  // ── Cover + profile picture ────────────────────────────────────────────
-
-  Widget _buildCoverAndAvatar(UserProfile profile, bool isMe) {
-    final coverH = Responsive.size(context, 190);
-    final url = profile.coverUrl;
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Cover photo (or a green placeholder until one is chosen).
-        Container(
-          width: double.infinity,
-          height: coverH,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Color(0xFF1B4D36), Color(0xFF38B289)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: url == null || url.isEmpty
-              ? null
-              : CachedNetworkImage(
-                  imageUrl: url,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => const SizedBox.shrink(),
-                ),
-        ),
-        // Camera button to change the cover (own profile only).
-        if (isMe)
-          Positioned(
-            right: Responsive.size(context, 16),
-            bottom: Responsive.size(context, 14),
-            child: _RoundCameraButton(
-              size: Responsive.size(context, 38),
-              onTap: () => _editProfile(profile),
-            ),
-          ),
-        // Profile picture, overlapping the bottom edge of the cover.
-        Positioned(
-          left: Responsive.size(context, 20),
-          bottom: -Responsive.size(context, 44),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: context.eco.surface,
-            ),
-            child: UserAvatar(
-              name: profile.name,
-              url: profile.avatarUrl,
-              radius: Responsive.size(context, 50),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── Name, counts, joined, bio, buttons ─────────────────────────────────
-
-  Widget _buildHeader(UserProfile profile, bool isMe) {
-    final followers = formatCount(profile.followerCount);
-    final following = formatCount(profile.followingCount);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          profile.name,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: Responsive.fontSize(context, 24),
-            color: context.eco.textPrimary,
-          ),
-        ),
-        SizedBox(height: Responsive.size(context, 6)),
-        Text(
-          '$followers ${profile.followerCount == 1 ? 'follower' : 'followers'}'
-          ' · $following ${profile.followingCount == 1 ? 'following' : 'following'}',
-          style: TextStyle(
-            fontSize: Responsive.fontSize(context, 14),
-            color: context.eco.textSecondary,
-          ),
-        ),
-        if (profile.joinedAt != null) ...[
-          SizedBox(height: Responsive.size(context, 6)),
-          Row(
-            children: [
-              Icon(
-                Icons.event_available_outlined,
-                size: 15,
-                color: context.eco.textTertiary,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                'Joined ${formatMonthYear(profile.joinedAt!)}',
-                style: TextStyle(
-                  fontSize: Responsive.fontSize(context, 13),
-                  color: context.eco.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ],
-        SizedBox(height: Responsive.size(context, 10)),
-        if (profile.bio != null)
-          Text(
-            profile.bio!,
-            style: TextStyle(
-              fontSize: Responsive.fontSize(context, 14),
-              height: 1.4,
-              color: context.eco.textPrimary,
-            ),
-          )
-        else if (isMe)
-          GestureDetector(
-            onTap: () => _editProfile(profile),
-            child: Text(
-              'Add a bio...',
-              style: TextStyle(
-                fontSize: Responsive.fontSize(context, 14),
-                fontWeight: FontWeight.w700,
-                color: AppColors.mintGreen,
-              ),
-            ),
-          ),
-        SizedBox(height: Responsive.size(context, 14)),
-        if (isMe)
-          SizedBox(
-            width: double.infinity,
-            height: 40,
-            child: FilledButton.icon(
-              onPressed: () => _editProfile(profile),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryGreen,
-              ),
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Edit profile'),
-            ),
-          )
-        else
-          SizedBox(
-            width: double.infinity,
-            height: 40,
-            child: profile.followedByMe
-                ? OutlinedButton.icon(
-                    onPressed: () => _toggleFollow(profile),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.streakOrange,
-                      side: const BorderSide(color: AppColors.streakOrange),
-                    ),
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('Following'),
-                  )
-                : FilledButton.icon(
-                    onPressed: () => _toggleFollow(profile),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.streakOrange,
-                    ),
-                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                    label: const Text('Follow'),
-                  ),
-          ),
-      ],
-    );
-  }
-
-  // ── Photos grid ────────────────────────────────────────────────────────
-
-  Widget _buildPhotos(List<String> photos) {
+  Widget _buildPhotos(UserProfile profile, bool isMe) {
+    if (_postsLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: AppProgressIndicator()),
+      );
+    }
+    final urls = [
+      for (final post in _posts)
+        for (final path in post.photoPaths) CommunityRepository.photoUrl(path),
+    ];
+    if (urls.isEmpty) {
+      return _emptyState(
+        isMe
+            ? 'Photos from your posts will show here.'
+            : '${_firstName(profile)} has not shared any photos yet.',
+      );
+    }
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        crossAxisSpacing: Responsive.size(context, 6),
-        mainAxisSpacing: Responsive.size(context, 6),
+        crossAxisSpacing: 2,
+        mainAxisSpacing: 2,
       ),
-      itemCount: photos.length,
+      itemCount: urls.length,
       itemBuilder: (context, i) => GestureDetector(
-        onTap: () => _openPhoto(photos, i),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(Responsive.radius(context, 10)),
-          child: CachedNetworkImage(
-            imageUrl: CommunityRepository.photoUrl(photos[i]),
-            fit: BoxFit.cover,
-            errorWidget: (_, _, _) => Container(
-              color: context.eco.cardBorder,
-              child: Icon(
-                Icons.image_outlined,
-                color: context.eco.textTertiary,
-              ),
-            ),
+        onTap: () => Navigator.of(context, rootNavigator: true).push(
+          FullScreenImageViewer.route(
+            imageUrls: urls,
+            initialIndex: i,
+            heroTagPrefix: 'profile_${profile.id}',
+          ),
+        ),
+        child: CachedNetworkImage(
+          imageUrl: urls[i],
+          fit: BoxFit.cover,
+          placeholder: (_, _) => ColoredBox(color: context.eco.surfaceMuted),
+          errorWidget: (_, _, _) => ColoredBox(
+            color: context.eco.surfaceMuted,
+            child: Icon(Icons.image_outlined, color: context.eco.textTertiary),
           ),
         ),
       ),
     );
   }
 
-  void _openPhoto(List<String> photos, int index) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black.withValues(alpha: 0.95),
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            elevation: 0,
+  String _firstName(UserProfile profile) =>
+      profile.name.isEmpty ? 'This person' : profile.name.split(' ').first;
+
+  Widget _emptyState(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.photo_camera_back_outlined,
+            size: 56,
+            color: AppColors.mintGreen,
           ),
-          body: PageView.builder(
-            itemCount: photos.length,
-            controller: PageController(initialPage: index),
-            itemBuilder: (context, i) => InteractiveViewer(
-              child: Center(
-                child: CachedNetworkImage(
-                  imageUrl: CommunityRepository.photoUrl(photos[i]),
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ),
+          const SizedBox(height: 12),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.eco.textSecondary),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  // ── Posts ──────────────────────────────────────────────────────────────
+  // ── Posts tab ──────────────────────────────────────────────────────────
 
   List<Widget> _buildPosts(UserProfile profile, bool isMe) {
     if (_postsLoading) {
-      return const [
+      return [
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: FeedSkeleton(count: 2),
+          padding: EdgeInsets.symmetric(
+            horizontal: Responsive.horizontalPadding(context),
+            vertical: 8,
+          ),
+          child: const FeedSkeleton(count: 2),
         ),
       ];
     }
@@ -649,28 +423,11 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
       ];
     }
     if (_posts.isEmpty) {
-      final firstName = profile.name.isEmpty
-          ? 'This person'
-          : profile.name.split(' ').first;
       return [
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              const Icon(
-                Icons.photo_camera_back_outlined,
-                size: 56,
-                color: AppColors.mintGreen,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                isMe
-                    ? 'You have not shared a moment yet.'
-                    : '$firstName has not shared any moments yet.',
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
+        _emptyState(
+          isMe
+              ? 'You have not shared a moment yet.'
+              : '${_firstName(profile)} has not shared any moments yet.',
         ),
       ];
     }
@@ -688,6 +445,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
           onAuthorTap: _openProfile,
           onPlaceTap: (space) =>
               context.push<void>('/location/${space.id}', extra: space),
+          edgeToEdge: true,
         ),
     ];
   }

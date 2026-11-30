@@ -10,6 +10,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/offline_note.dart';
+import '../../../shared/widgets/underline_tabs.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
 import '../../community/presentation/create_my_day_screen.dart';
@@ -303,7 +305,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                 children: [
                   // The feed below is the last saved copy while offline.
                   if (!online) ...[
-                    const _OfflineFeedNote(),
+                    const OfflineNote(
+                      message: 'You are offline. Showing the last posts you saw.',
+                    ),
                     SizedBox(height: Responsive.size(context, 12)),
                   ],
                   MyDayRow(
@@ -328,9 +332,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
             // For you / Following
             const SizedBox(height: 8),
-            _FeedTabs(
-              followingOnly: _followingOnly,
-              onChanged: _setFilter,
+            UnderlineTabs(
+              tabs: const [
+                UnderlineTab('For you'),
+                UnderlineTab('Following'),
+              ],
+              selected: _followingOnly ? 1 : 0,
+              onChanged: (i) => _setFilter(i == 1),
             ),
 
             ..._feedStates(myId),
@@ -448,62 +456,6 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   }
 }
 
-/// "For you" / "Following" with an underline under the chosen one.
-class _FeedTabs extends StatelessWidget {
-  const _FeedTabs({required this.followingOnly, required this.onChanged});
-
-  final bool followingOnly;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final eco = context.eco;
-    Widget tab(String label, bool selected, bool value) => Semantics(
-      selected: selected,
-      button: true,
-      child: InkWell(
-        onTap: () => onChanged(value),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(2, 14, 2, 10),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                width: 3,
-                color: selected ? AppColors.primaryGreen : Colors.transparent,
-              ),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? eco.textPrimary : eco.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: eco.surface,
-        border: Border(bottom: BorderSide(color: eco.cardBorder)),
-      ),
-      padding: EdgeInsets.symmetric(
-        horizontal: Responsive.horizontalPadding(context),
-      ),
-      child: Row(
-        children: [
-          tab('For you', !followingOnly, false),
-          const SizedBox(width: 24),
-          tab('Following', followingOnly, true),
-        ],
-      ),
-    );
-  }
-}
-
 /// The Following tab when it has no posts: a short note, then people to
 /// follow (the suggestions used to sit at the top of the whole feed).
 class _FollowingEmpty extends StatelessWidget {
@@ -559,38 +511,6 @@ class _FollowingEmpty extends StatelessWidget {
             key: ValueKey('suggested$refreshKey'),
             title: 'Suggested for you',
             onFollowChanged: onFollowChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Shown at the top of Explore while offline: what is listed is the last
-/// feed that was saved on the phone.
-class _OfflineFeedNote extends StatelessWidget {
-  const _OfflineFeedNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: context.eco.orangeLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.streakOrange.withValues(alpha: 0.4),
-        ),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.cloud_off, size: 18, color: AppColors.streakOrange),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'You are offline. Showing the last posts you saw.',
-              style: TextStyle(fontSize: 12),
-            ),
           ),
         ],
       ),

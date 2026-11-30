@@ -26,13 +26,11 @@ Future<void> openShareForPost(
 
   final sharedPlace = post.sharedPlace;
   if (sharedPlace != null) {
-    await showPlaceShareSheet(
+    await openShareForPlace(
       context,
       place: sharedPlace,
-      onShareToFeed: (caption) async {
-        await repo.sharePlaceToFeed(placeId: sharedPlace.id, caption: caption);
-        onShared();
-      },
+      repo: repo,
+      onShared: onShared,
     );
     return;
   }
@@ -48,6 +46,23 @@ Future<void> openShareForPost(
     post: target,
     onShareToFeed: (caption) async {
       await repo.sharePostToFeed(postId: target.id, caption: caption);
+      onShared();
+    },
+  );
+}
+
+/// Share sheet for a green space: to the feed or to other apps.
+Future<void> openShareForPlace(
+  BuildContext context, {
+  required GreenSpace place,
+  required CommunityRepository repo,
+  required VoidCallback onShared,
+}) {
+  return showPlaceShareSheet(
+    context,
+    place: place,
+    onShareToFeed: (caption) async {
+      await repo.sharePlaceToFeed(placeId: place.id, caption: caption);
       onShared();
     },
   );

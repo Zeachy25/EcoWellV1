@@ -297,9 +297,9 @@ class CommunityRepository {
       if (r is Map) ?TrendingPlace.fromJson(Map<String, dynamic>.from(r)),
   ];
 
-  // ---- place likes and comments ---------------------------------------------
+  // ---- place likes --------------------------------------------------------------
 
-  /// Like / comment counts per place (keyed by place id). One RPC call for
+  /// Like counts per place (keyed by place id). One RPC call for
   /// the whole Home list. The latest successful response is cached per user
   /// so Home can show its last-known counts offline.
   Future<Map<String, PlaceSocial>> fetchPlaceSocial() async {
@@ -339,7 +339,6 @@ class CommunityRepository {
         id: PlaceSocial(
           placeId: id,
           likeCount: counts[id]?.likeCount ?? user[id]?.likeCount ?? 0,
-          commentCount: counts[id]?.commentCount ?? user[id]?.commentCount ?? 0,
           likedByMe: user[id]?.likedByMe ?? false,
         ),
     };
@@ -380,57 +379,6 @@ class CommunityRepository {
           .eq('place_id', placeId)
           .eq('user_id', currentUserId);
     }
-  }
-
-  Future<List<PlaceComment>> fetchPlaceComments(String placeId) async {
-    final res = await _client
-        .from('place_comments')
-        .select('id, user_id, body, created_at')
-        .eq('place_id', placeId)
-        .order('created_at', ascending: true);
-    final rows = [
-      for (final row in (res as List<dynamic>))
-        Map<String, dynamic>.from(row as Map),
-    ];
-    if (rows.isEmpty) return const [];
-
-    final userIds = rows
-        .map((row) => row['user_id'] as String?)
-        .whereType<String>()
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-    final authors = <String, Map<String, dynamic>>{};
-    if (userIds.isNotEmpty) {
-      final profiles = await _client
-          .from('public_profiles')
-          .select('id, full_name, avatar_url')
-          .inFilter('id', userIds);
-      for (final profile in (profiles as List<dynamic>)) {
-        final author = Map<String, dynamic>.from(profile as Map);
-        authors[author['id'] as String] = {
-          'full_name': author['full_name'],
-          'avatar_url': author['avatar_url'],
-        };
-      }
-    }
-
-    return [
-      for (final row in rows)
-        PlaceComment.fromJson({...row, 'author': authors[row['user_id']]}),
-    ];
-  }
-
-  Future<void> addPlaceComment(String placeId, String body) async {
-    await _client.from('place_comments').insert({
-      'place_id': placeId,
-      'user_id': currentUserId,
-      'body': body.trim(),
-    });
-  }
-
-  Future<void> deletePlaceComment(String commentId) async {
-    await _client.from('place_comments').delete().eq('id', commentId);
   }
 
   // ---- My Day ------------------------------------------------------------------

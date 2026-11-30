@@ -19,13 +19,13 @@ import '../../activities/presentation/activity_support.dart';
 import '../../announcements/presentation/announcement_bell.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
-import '../../community/presentation/comments_sheet.dart';
 import '../../community/presentation/share_sheet.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../map/domain/place_search.dart';
+import '../../reviews/domain/place_review.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
 import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere

@@ -421,7 +421,7 @@ class _PhotoBadge extends StatelessWidget {
   }
 }
 
-/// Quiet score, distance and walking time in one row.
+/// Overall stars and review count, quiet level, distance and walking time.
 class _PlaceMeta extends StatelessWidget {
   const _PlaceMeta({required this.space, required this.distance});
 
@@ -431,31 +431,57 @@ class _PlaceMeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = TextStyle(fontSize: 12.5, color: context.eco.textSecondary);
-    final avg = space.quietScoreAvg;
+    final quiet = space.quietScoreAvg;
     return Wrap(
       spacing: 12,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (avg != null)
+        if (space.reviewCount > 0) ...[
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.star_rounded, size: 16, color: AppColors.amberRating),
-              const SizedBox(width: 3),
+              if (space.ratingAvg != null) ...[
+                const Icon(
+                  Icons.star_rounded,
+                  size: 16,
+                  color: AppColors.amberRating,
+                ),
+                const SizedBox(width: 3),
+              ],
               Text(
-                '${avg.toStringAsFixed(1)} quiet (${space.quietRatingCount})',
-                style: const TextStyle(
+                reviewSummaryLabel(space.ratingAvg, space.reviewCount),
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryGreen,
+                  color: context.eco.textPrimary,
                 ),
               ),
             ],
-          )
-        else
+          ),
+          if (quiet != null)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.volume_mute_outlined,
+                  size: 15,
+                  color: context.eco.accent,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  quietLabelFor(quiet),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: context.eco.accent,
+                  ),
+                ),
+              ],
+            ),
+        ] else
           Text(
-            'No ratings yet',
+            'No reviews yet',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,

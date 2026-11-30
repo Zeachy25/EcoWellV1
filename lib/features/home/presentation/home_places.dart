@@ -26,13 +26,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
   }
 
   PlaceSocial _socialFor(String placeId) =>
-      _placeSocial[placeId] ??
-      PlaceSocial(
-        placeId: placeId,
-        likeCount: 0,
-        commentCount: 0,
-        likedByMe: false,
-      );
+      _placeSocial[placeId] ?? PlaceSocial.none(placeId);
 
   Future<void> _loadPlaceSocial() async {
     try {
@@ -114,33 +108,14 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
     }
   }
 
-  void _openComments(String placeId) {
-    if (!_requireOnline()) return;
-    showPlaceCommentsSheet(
-      context,
-      placeId: placeId,
-      onCountChanged: (count) {
-        if (!mounted) return;
-        setState(() {
-          _placeSocial[placeId] = _socialFor(
-            placeId,
-          ).copyWith(commentCount: count);
-        });
-        unawaited(_savePlaceSocialSnapshot());
-      },
-    );
-  }
-
-  Future<void> _sharePlace(GreenSpace space) async {
-    await showPlaceShareSheet(
-      context,
-      place: space,
-      onShareToFeed: (caption) async {
-        await _community.sharePlaceToFeed(placeId: space.id, caption: caption);
-        if (mounted) _showMessage('Shared to your feed.');
-      },
-    );
-  }
+  Future<void> _sharePlace(GreenSpace space) => openShareForPlace(
+    context,
+    place: space,
+    repo: _community,
+    onShared: () {
+      if (mounted) _showMessage('Shared to your feed.');
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -247,8 +222,8 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
               ),
               child: Text(
                 _placeSocial.isNotEmpty
-                    ? 'Showing saved like and comment counts. Connect to update them.'
-                    : 'Location likes and comments could not load. Check your connection and Supabase setup.',
+                    ? 'Showing saved like counts. Connect to update them.'
+                    : 'Place likes could not load. Check your connection.',
                 style: TextStyle(color: context.eco.textSecondary),
               ),
             ),
@@ -264,14 +239,15 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 category: s.categoryLabel,
                 address: s.address,
                 onTap: () => context.push<void>('/location/${s.id}', extra: s),
-                rating: s.quietRatingCount > 0
-                    ? s.quietScoreAvg?.toStringAsFixed(1)
-                    : null,
+                quietLabel: s.quietScoreAvg == null
+                    ? null
+                    : quietLabelFor(s.quietScoreAvg!),
+                ratingAvg: s.ratingAvg,
+                reviewCount: s.reviewCount,
                 imageUrl: s.photoUrl,
                 social: _socialFor(s.id),
                 liking: _likingPlaces.contains(s.id),
                 onLike: () => _toggleLike(s.id),
-                onComments: () => _openComments(s.id),
                 onShare: () => _sharePlace(s),
               ),
             ),
@@ -282,19 +258,21 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
   }
 }
 
-/// Photo first, so the place sells itself. The quiet score sits on the photo,
-/// the name and category sit below it, and the actions line up on the left.
+/// Photo first, so the place sells itself. The quiet level sits on the
+/// photo; below are the name, the address, the overall stars with the number
+/// of reviews (opens the place page) and the heart and share buttons.
 class _PlaceCard extends StatelessWidget {
   final String name;
   final String category;
   final String? address;
   final VoidCallback onTap;
-  final String? rating;
+  final String? quietLabel;
+  final double? ratingAvg;
+  final int reviewCount;
   final String? imageUrl;
   final PlaceSocial social;
   final bool liking;
   final VoidCallback onLike;
-  final VoidCallback onComments;
   final VoidCallback onShare;
   const _PlaceCard({
     required this.name,
@@ -303,10 +281,11 @@ class _PlaceCard extends StatelessWidget {
     required this.social,
     required this.liking,
     required this.onLike,
-    required this.onComments,
     required this.onShare,
     this.address,
-    this.rating,
+    this.quietLabel,
+    this.ratingAvg,
+    this.reviewCount = 0,
     this.imageUrl,
   });
 
@@ -362,12 +341,12 @@ class _PlaceCard extends StatelessWidget {
                           placeholder: (context, url) => _fallback(),
                           errorWidget: (context, url, error) => _fallback(),
                         ),
-                  if (rating != null)
+                  if (quietLabel != null)
                     Positioned(
                       top: 12,
                       right: 12,
                       child: Semantics(
-                        label: 'Quiet score $rating',
+                        label: 'Quiet level: $quietLabel',
                         child: ExcludeSemantics(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -382,28 +361,18 @@ class _PlaceCard extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(
-                                  Icons.star_rounded,
-                                  color: AppColors.amberRating,
+                                  Icons.volume_mute_outlined,
+                                  color: AppColors.primaryGreen,
                                   size: 16,
-                                ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  rating!,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: context.eco.textPrimary,
-                                    fontSize: Responsive.fontSize(context, 12),
-                                  ),
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Quiet Score',
+                                  quietLabel!,
                                   style: TextStyle(
-                                    color: context.eco.textSecondary,
-                                    fontSize: Responsive.fontSize(
-                                      context,
-                                      10.5,
-                                    ),
+                                    fontWeight: FontWeight.w800,
+                                    // Always on the white pill, also in dark mode.
+                                    color: AppColors.forestDark,
+                                    fontSize: Responsive.fontSize(context, 12),
                                   ),
                                 ),
                               ],
@@ -461,70 +430,116 @@ class _PlaceCard extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: Responsive.size(context, 6),
-                vertical: Responsive.size(context, 4),
+              padding: EdgeInsets.fromLTRB(
+                Responsive.size(context, 6),
+                Responsive.size(context, 2),
+                Responsive.size(context, 6),
+                Responsive.size(context, 4),
               ),
               child: Row(
                 children: [
-                  // Three equal slots: heart left, comment centered, share right.
                   Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _CardAction(
-                        tooltip: social.likedByMe
-                            ? 'Unlike place'
-                            : 'Like place',
-                        onPressed: liking ? null : onLike,
-                        count: social.likeCount,
-                        icon: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 180),
-                          transitionBuilder: (child, anim) =>
-                              ScaleTransition(scale: anim, child: child),
-                          child: Icon(
-                            social.likedByMe
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            key: ValueKey(social.likedByMe),
-                            color: Colors.red,
-                            size: 22,
-                          ),
-                        ),
+                    child: _ReviewSummaryButton(
+                      ratingAvg: ratingAvg,
+                      reviewCount: reviewCount,
+                      onTap: onTap,
+                    ),
+                  ),
+                  _CardAction(
+                    tooltip: social.likedByMe ? 'Unlike place' : 'Like place',
+                    onPressed: liking ? null : onLike,
+                    count: social.likeCount,
+                    icon: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      transitionBuilder: (child, anim) =>
+                          ScaleTransition(scale: anim, child: child),
+                      child: Icon(
+                        social.likedByMe
+                            ? Icons.favorite
+                            : Icons.favorite_border,
+                        key: ValueKey(social.likedByMe),
+                        color: Colors.red,
+                        size: 22,
                       ),
                     ),
                   ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: _CardAction(
-                        tooltip: 'Comments',
-                        onPressed: onComments,
-                        count: social.commentCount,
-                        icon: Icon(
-                          Icons.chat_bubble_outline,
-                          color: context.eco.greenInk,
-                          size: 21,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: IconButton(
-                        tooltip: 'Share place',
-                        onPressed: onShare,
-                        icon: Icon(
-                          Icons.share_outlined,
-                          color: context.eco.greenInk,
-                          size: 21,
-                        ),
-                      ),
+                  IconButton(
+                    tooltip: 'Share place',
+                    onPressed: onShare,
+                    icon: Icon(
+                      Icons.share_outlined,
+                      color: context.eco.greenInk,
+                      size: 21,
                     ),
                   ),
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "★ 4.5 · 12 reviews" (gold star = overall experience), or
+/// "No reviews yet". Opens the place page, where the reviews are.
+class _ReviewSummaryButton extends StatelessWidget {
+  const _ReviewSummaryButton({
+    required this.ratingAvg,
+    required this.reviewCount,
+    required this.onTap,
+  });
+
+  final double? ratingAvg;
+  final int reviewCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasReviews = reviewCount > 0;
+    final size = Responsive.fontSize(context, 13.5);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: hasReviews ? onTap : null,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          foregroundColor: context.eco.textPrimary,
+          disabledForegroundColor: context.eco.textSecondary,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.star_rounded,
+              size: 18,
+              color: hasReviews && ratingAvg != null
+                  ? AppColors.amberRating
+                  : context.eco.cardBorder,
+            ),
+            const SizedBox(width: 4),
+            if (!hasReviews)
+              Text('No reviews yet', style: TextStyle(fontSize: size))
+            else ...[
+              if (ratingAvg != null)
+                Text(
+                  '${ratingAvg!.toStringAsFixed(1)} · ',
+                  style: TextStyle(
+                    fontSize: size,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              Text(
+                reviewCountLabel(reviewCount),
+                style: TextStyle(
+                  fontSize: size,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ],
           ],
         ),
       ),

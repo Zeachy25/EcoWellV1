@@ -151,17 +151,7 @@ class FeedPost {
   }
 }
 
-/// What the comments sheet shows for any comment (post or place).
-abstract interface class CommentData {
-  String get id;
-  String get userId;
-  String get authorName;
-  String? get authorAvatar;
-  String get body;
-  DateTime get createdAt;
-}
-
-class PostComment implements CommentData {
+class PostComment {
   const PostComment({
     required this.id,
     required this.userId,
@@ -173,17 +163,11 @@ class PostComment implements CommentData {
     this.likedByMe = false,
   });
 
-  @override
   final String id;
-  @override
   final String userId;
-  @override
   final String authorName;
-  @override
   final String? authorAvatar;
-  @override
   final String body;
-  @override
   final DateTime createdAt;
 
   /// Hearts on this comment (0 until `supabase/explore.sql` is applied).
@@ -254,25 +238,26 @@ class TrendingPlace {
   }
 }
 
-/// Like / comment counts for a green space (from get_place_social).
+/// Hearts on a green space (from get_place_social). Places have reviews
+/// instead of comments; comments are only on posts.
 class PlaceSocial {
   const PlaceSocial({
     required this.placeId,
     required this.likeCount,
-    required this.commentCount,
     required this.likedByMe,
   });
 
+  /// No likes yet (or not loaded).
+  const PlaceSocial.none(this.placeId) : likeCount = 0, likedByMe = false;
+
   final String placeId;
   final int likeCount;
-  final int commentCount;
   final bool likedByMe;
 
-  PlaceSocial copyWith({int? likeCount, int? commentCount, bool? likedByMe}) {
+  PlaceSocial copyWith({int? likeCount, bool? likedByMe}) {
     return PlaceSocial(
       placeId: placeId,
       likeCount: likeCount ?? this.likeCount,
-      commentCount: commentCount ?? this.commentCount,
       likedByMe: likedByMe ?? this.likedByMe,
     );
   }
@@ -280,7 +265,6 @@ class PlaceSocial {
   Map<String, dynamic> toJson() => {
     'place_id': placeId,
     'like_count': likeCount,
-    'comment_count': commentCount,
     'liked_by_me': likedByMe,
   };
 
@@ -288,48 +272,7 @@ class PlaceSocial {
     return PlaceSocial(
       placeId: j['place_id'] as String,
       likeCount: _int(j, 'like_count'),
-      commentCount: _int(j, 'comment_count'),
       likedByMe: (j['liked_by_me'] as bool?) ?? false,
-    );
-  }
-}
-
-/// A comment on a green space (place_comments table).
-class PlaceComment implements CommentData {
-  const PlaceComment({
-    required this.id,
-    required this.userId,
-    required this.authorName,
-    required this.body,
-    required this.createdAt,
-    this.authorAvatar,
-  });
-
-  @override
-  final String id;
-  @override
-  final String userId;
-  @override
-  final String authorName;
-  @override
-  final String? authorAvatar;
-  @override
-  final String body;
-  @override
-  final DateTime createdAt;
-
-  factory PlaceComment.fromJson(Map<String, dynamic> j) {
-    final authorRaw = j['author'];
-    final author = authorRaw is Map
-        ? Map<String, dynamic>.from(authorRaw)
-        : null;
-    return PlaceComment(
-      id: j['id'] as String,
-      userId: _str(j, 'user_id'),
-      authorName: _displayName(author?['full_name']),
-      authorAvatar: author?['avatar_url'] as String?,
-      body: _str(j, 'body'),
-      createdAt: _localTime(j, 'created_at'),
     );
   }
 }

@@ -16,6 +16,7 @@ import '../../../features/map/data/map_providers.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/place_search_field.dart';
+import '../../reviews/domain/place_review.dart';
 import '../domain/green_space.dart';
 import '../domain/place_search.dart';
 import 'location_details_view.dart';

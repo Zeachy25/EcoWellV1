@@ -68,6 +68,7 @@ class JsonCache {
       'ai_chat:',
       'following_profiles:',
       'name_clip:',
+      'place_review_summary:',
     ]);
   }
 }
@@ -104,6 +105,16 @@ abstract final class CacheKeys {
 
   /// "Trending green spaces this week" (totals only, same for everyone).
   static const trendingPlaces = 'trending_places';
+
+  /// Review averages, counts and the user's own review of one place.
+  static String placeReviewSummary(String uid, String placeId) =>
+      'place_review_summary:$uid:$placeId';
+
+  /// The newest reviews of one place (same for everyone).
+  static String placeReviews(String placeId) => 'place_reviews:$placeId';
+
+  /// Reviews written offline, waiting for their visit to reach the server.
+  static String pendingReviews(String uid) => 'pending_reviews:$uid';
 
   /// The signed-in user's AI coach conversation.
   static String aiChat(String uid) => 'ai_chat:$uid';

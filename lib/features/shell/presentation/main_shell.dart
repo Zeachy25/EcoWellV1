@@ -23,6 +23,7 @@ import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../map/presentation/map_screen.dart';
 import '../../reminders/data/reminder_scheduler.dart';
+import '../../reviews/data/review_repository.dart';
 import '../../runs/data/run_repository.dart';
 import '../../runs/data/run_sync_service.dart';
 import '../../visit/data/visit_providers.dart';
@@ -282,16 +283,24 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
-  /// Uploads visits and runs that were recorded offline. Runs when the
-  /// connection comes back and whenever the app is opened again.
+  /// Uploads visits, runs and reviews that were recorded offline. Runs when
+  /// the connection comes back and whenever the app is opened again.
+  /// Reviews go last: the database only takes them once the visit is there.
   Future<void> _syncQueuedData() async {
     final syncedVisits = await ref.read(visitSyncServiceProvider).syncAll();
     final syncedRuns = await ref.read(runSyncServiceProvider).syncAll();
-    if ((!syncedVisits && !syncedRuns) || !mounted) return;
+    final syncedReviews = await ref
+        .read(reviewRepositoryProvider)
+        .flushPending()
+        .catchError((Object e) {
+          logDebug('Review sync failed: $e');
+          return false;
+        });
+    if ((!syncedVisits && !syncedRuns && !syncedReviews) || !mounted) return;
     ref.invalidate(profileProvider); // streak may have changed
     ref.invalidate(dashboardProvider);
     ref.invalidate(activeVisitProvider);
-    ref.invalidate(greenSpacesProvider); // Quiet Scores may have changed
+    ref.invalidate(greenSpacesProvider); // review stars and counts too
     ref.invalidate(runHistoryProvider);
   }
 
