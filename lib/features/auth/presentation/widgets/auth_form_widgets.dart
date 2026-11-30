@@ -75,12 +75,18 @@ class AuthGradientButton extends StatelessWidget {
 
   final String label;
   final bool loading;
-  final VoidCallback onPressed;
+
+  /// Null shows the button faded and not tappable.
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(Responsive.radius(context, 14));
-    return Container(
+    final enabled = onPressed != null;
+    return AnimatedOpacity(
+      opacity: enabled || loading ? 1 : 0.45,
+      duration: const Duration(milliseconds: 200),
+      child: Container(
       width: double.infinity,
       height: Responsive.size(context, 54),
       decoration: BoxDecoration(
@@ -125,6 +131,7 @@ class AuthGradientButton extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

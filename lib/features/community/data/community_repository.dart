@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/community_models.dart';
+import '../domain/post_attachment.dart';
 
 class CommunityRepository {
   CommunityRepository(this._client, this._cache);
@@ -79,6 +81,62 @@ class CommunityRepository {
     required List<XFile> photos,
     String? visitId,
   }) async {
+    final uploaded = <String>[];
+    try {
+      uploaded.addAll(await _uploadPhotos(photos));
+      await _client.rpc(
+        'create_post',
+        params: {
+          'p_place_id': placeId,
+          'p_caption': caption,
+          'p_photo_paths': uploaded,
+          'p_visit_id': visitId,
+        },
+      );
+    } catch (e) {
+      await _removeUploads(uploaded);
+      rethrow;
+    }
+  }
+
+  /// A run post (supabase/activity_posts.sql). The run must already be on
+  /// the server. [route] is what the post shows, already trimmed when the
+  /// user hides the start and finish. Photos and [placeId] are optional.
+  Future<void> createRunPost({
+    required String runId,
+    required String title,
+    required List<LatLng> route,
+    required String caption,
+    required List<XFile> photos,
+    String? placeId,
+  }) async {
+    final uploaded = <String>[];
+    try {
+      uploaded.addAll(await _uploadPhotos(photos));
+      await _client.rpc(
+        'create_run_post',
+        params: {
+          'p_run_id': runId,
+          'p_caption': caption,
+          'p_photo_paths': uploaded,
+          'p_place_id': placeId,
+          'p_title': title,
+          'p_route': [
+            for (final p in route)
+              [
+                double.parse(p.latitude.toStringAsFixed(6)),
+                double.parse(p.longitude.toStringAsFixed(6)),
+              ],
+          ],
+        },
+      );
+    } catch (e) {
+      await _removeUploads(uploaded);
+      rethrow;
+    }
+  }
+
+  Future<List<String>> _uploadPhotos(List<XFile> photos) async {
     final uid = currentUserId;
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final uploaded = <String>[];
@@ -98,26 +156,81 @@ class CommunityRepository {
             );
         uploaded.add(path);
       }
+    } catch (e) {
+      await _removeUploads(uploaded);
+      rethrow;
+    }
+    return uploaded;
+  }
+
+  Future<void> _removeUploads(List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await _client.storage.from(_bucket).remove(paths);
+    } catch (cleanupError) {
+      // Best effort; the original error is what the user sees.
+      logDebug('Could not remove uploaded photos: $cleanupError');
+    }
+  }
+
+  /// A post about one finished visit (supabase/activity_posts.sql). The
+  /// server takes the place, minutes and stress change from the visit.
+  /// Photos are optional.
+  Future<void> createVisitPost({
+    required String visitId,
+    required String caption,
+    required List<XFile> photos,
+  }) async {
+    final uploaded = <String>[];
+    try {
+      uploaded.addAll(await _uploadPhotos(photos));
       await _client.rpc(
-        'create_post',
+        'create_visit_post',
         params: {
-          'p_place_id': placeId,
+          'p_visit_id': visitId,
           'p_caption': caption,
           'p_photo_paths': uploaded,
-          'p_visit_id': visitId,
         },
       );
     } catch (e) {
-      if (uploaded.isNotEmpty) {
-        try {
-          await _client.storage.from(_bucket).remove(uploaded);
-        } catch (cleanupError) {
-          // Best effort; the original error below is what the user sees.
-          logDebug('Could not remove uploaded photos: $cleanupError');
-        }
-      }
+      await _removeUploads(uploaded);
       rethrow;
     }
+  }
+
+  /// The signed-in user's last finished visits, newest first, for "Attach
+  /// a recent activity" on the + composer.
+  Future<List<VisitAttachment>> recentVisits({int limit = 5}) async {
+    final uid = currentUserId;
+    if (uid.isEmpty) return const [];
+    final rows =
+        await _client
+                .from('visit_summaries')
+                .select(
+                  'visit_id, place_id, entry_time, exit_time, '
+                  'stress_reduction_score',
+                )
+                .eq('user_id', uid)
+                .eq('status', 'completed')
+                .not('exit_time', 'is', null)
+                .order('entry_time', ascending: false)
+                .limit(limit)
+            as List<dynamic>;
+    return [
+      for (final raw in rows)
+        () {
+          final r = Map<String, dynamic>.from(raw as Map);
+          final entry = DateTime.parse(r['entry_time'] as String).toLocal();
+          final exit = DateTime.parse(r['exit_time'] as String).toLocal();
+          return VisitAttachment(
+            visitId: r['visit_id'] as String,
+            placeId: r['place_id'] as String,
+            entryTime: entry,
+            minutes: exit.difference(entry).inMinutes,
+            reduction: (r['stress_reduction_score'] as num?)?.toInt() ?? 0,
+          );
+        }(),
+    ];
   }
 
   Future<void> deletePost(FeedPost post) async {

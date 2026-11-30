@@ -7,7 +7,15 @@ class VisitRecord {
     required this.preScore,
     required this.postScore,
     required this.reduction,
+    this.placeId,
+    this.visitId,
   });
+
+  /// The green space's id, when the dashboard data includes it.
+  final String? placeId;
+
+  /// The visit's id, when the dashboard data includes it (needed to share).
+  final String? visitId;
 
   final String placeName;
   final DateTime entryTime;
@@ -23,6 +31,11 @@ class VisitRecord {
   factory VisitRecord.fromJson(Map<String, dynamic> j) {
     final exit = j['exit_time'] as String?;
     return VisitRecord(
+      placeId: j['place_id'] as String?,
+      visitId: switch (j['visit_id'] ?? j['id']) {
+        final String id => id,
+        _ => null,
+      },
       placeName: (j['place_name'] as String?) ?? 'Green space',
       entryTime: DateTime.parse(j['entry_time'] as String).toLocal(),
       exitTime: exit == null ? null : DateTime.parse(exit).toLocal(),

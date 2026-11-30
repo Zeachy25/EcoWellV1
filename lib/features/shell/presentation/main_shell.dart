@@ -12,6 +12,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/offline_strip.dart';
 import '../../ai/presentation/ai_assets.dart';
 import '../../ai/presentation/ai_chat_head.dart';
+import '../../auth/data/consent_repository.dart';
+import '../../auth/presentation/consent_screen.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../explore/presentation/explore_screen.dart';
@@ -135,6 +137,7 @@ class _MainShellState extends ConsumerState<MainShell>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initGeofence();
+      unawaited(_reviewConsentIfPolicyChanged());
       _syncQueuedData(); // anything recorded offline last time
       unawaited(ref.read(reminderSchedulerProvider).reschedule());
       if (!ref.read(isOnlineProvider)) _showOfflineNoticeForAWhile();
@@ -149,6 +152,31 @@ class _MainShellState extends ConsumerState<MainShell>
     _tapSub?.cancel();
     ref.read(geofenceServiceProvider).stop();
     super.dispose();
+  }
+
+  // ---- policy updates --------------------------------------------------
+
+  /// After the Terms and Privacy Policy change (kConsentVersion), shows the
+  /// Privacy and Consent page once per app start, with the user's current
+  /// choices filled in, until they agree to the new version.
+  Future<void> _reviewConsentIfPolicyChanged() async {
+    try {
+      final profile = await ref.read(profileProvider.future);
+      // New and Google users agree on the sign-up / complete-profile pages.
+      if (profile['consented_at'] == null) return;
+      final state = await ref.read(consentRepositoryProvider).load();
+      if (state == null || !state.needsReview || !mounted) return;
+      final choices = await ConsentScreen.open(
+        context,
+        updated: true,
+        initial: ConsentChoices(community: state.community, ai: state.ai),
+      );
+      if (choices == null) return; // asked again next time
+      await ref.read(consentRepositoryProvider).agree(choices);
+      ref.invalidate(consentStateProvider);
+    } catch (e) {
+      logDebug('Consent review skipped: $e');
+    }
   }
 
   // ---- offline notice ----------------------------------------------------

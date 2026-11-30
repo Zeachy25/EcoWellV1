@@ -1,3 +1,5 @@
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+
 import '../../map/domain/green_space.dart';
 
 class PostAuthor {
@@ -45,6 +47,8 @@ class FeedPost {
     this.caption,
     this.placeAddress,
     this.placeScore,
+    this.quietLevel,
+    this.run,
     this.visitMinutes,
     this.stressReduction,
     this.sharedPostId,
@@ -60,7 +64,20 @@ class FeedPost {
   final String placeId;
   final String placeName;
   final String? placeAddress;
+
+  /// The place's average quiet score. No longer shown on posts: a post
+  /// shows [quietLevel], the poster's own rating from that visit.
   final double? placeScore;
+
+  /// 1-5, what the poster rated the place's quiet on the visit in this
+  /// post. Null when the post has no visit.
+  final int? quietLevel;
+
+  /// The run in this post, if it is a run post.
+  final PostRun? run;
+
+  /// False for a run post that was not tagged with a green space.
+  bool get hasPlace => placeId.isNotEmpty;
 
   /// Paths inside the "post-media" storage bucket.
   final List<String> photoPaths;
@@ -101,6 +118,8 @@ class FeedPost {
       caption: caption,
       placeAddress: placeAddress,
       placeScore: placeScore,
+      quietLevel: quietLevel,
+      run: run,
       visitMinutes: visitMinutes,
       stressReduction: stressReduction,
       sharedPostId: sharedPostId,
@@ -111,6 +130,9 @@ class FeedPost {
   }
 
   factory FeedPost.fromJson(Map<String, dynamic> j) {
+    final run = j['run'] is Map
+        ? PostRun.fromJson(Map<String, dynamic>.from(j['run'] as Map))
+        : null;
     return FeedPost(
       id: j['id'] as String,
       caption: j['caption'] as String?,
@@ -119,9 +141,13 @@ class FeedPost {
         Map<String, dynamic>.from(j['author'] as Map),
       ),
       placeId: _str(j, 'place_id'),
-      placeName: (j['place_name'] as String?) ?? 'Green space',
+      // A run post without a place is named after the run.
+      placeName:
+          (j['place_name'] as String?) ?? run?.title ?? 'Green space',
       placeAddress: j['place_address'] as String?,
       placeScore: (j['place_score'] as num?)?.toDouble(),
+      quietLevel: _intOrNull(j, 'quiet_level'),
+      run: run,
       photoPaths: [
         for (final p in (j['photos'] as List<dynamic>? ?? const []))
           p as String,
@@ -147,6 +173,45 @@ class FeedPost {
               Map<String, dynamic>.from(j['shared_place'] as Map),
             )
           : null,
+    );
+  }
+}
+
+/// The run copied into a post: its numbers and its (privacy-trimmed) route.
+class PostRun {
+  const PostRun({
+    required this.isRun,
+    required this.title,
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.route,
+  });
+
+  /// True for a run, false for a walk.
+  final bool isRun;
+  final String title;
+  final double distanceMeters;
+  final int durationSeconds;
+  final List<LatLng> route;
+
+  /// Seconds per kilometre, or null for a very short distance.
+  int? get paceSecondsPerKm => distanceMeters < 10 || durationSeconds <= 0
+      ? null
+      : (durationSeconds / (distanceMeters / 1000)).round();
+
+  factory PostRun.fromJson(Map<String, dynamic> j) {
+    final isRun = j['type'] != 'walk';
+    final title = (j['title'] as String?)?.trim() ?? '';
+    return PostRun(
+      isRun: isRun,
+      title: title.isEmpty ? (isRun ? 'Run' : 'Walk') : title,
+      distanceMeters: (j['distance_m'] as num?)?.toDouble() ?? 0,
+      durationSeconds: (j['duration_s'] as num?)?.toInt() ?? 0,
+      route: [
+        for (final p in (j['route'] as List<dynamic>? ?? const []))
+          if (p is List && p.length >= 2 && p[0] is num && p[1] is num)
+            LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+      ],
     );
   }
 }

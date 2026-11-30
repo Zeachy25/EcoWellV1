@@ -37,7 +37,7 @@ class DestinationGeocoder {
         ? name
         : '$name, $address';
 
-    final uri = Uri.https('api.openrouteservice.org', '/geocode/search', {
+    final uri = Uri.https('api.heigit.org', '/pelias/v1/search', {
       'text': text,
       'size': '5',
       'layers': 'venue,address',

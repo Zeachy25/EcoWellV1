@@ -212,7 +212,10 @@ class AiChatController extends Notifier<AiChatState> {
   String? _weatherText() {
     final w = ref.read(weatherProvider).value;
     if (w == null) return null;
-    return '${w.tempC.round()}°C, ${w.description.toLowerCase()}';
+    // Enough for the assistant to judge heat, sun and rain.
+    return '${w.tempC.round()}°C, ${w.description.toLowerCase()}, '
+        'humidity ${w.humidity}%, UV index ${w.uvIndex.round()}, '
+        'rain ${w.precipitationMm.toStringAsFixed(1)} mm';
   }
 
   Future<void> addActivityFollowUp({

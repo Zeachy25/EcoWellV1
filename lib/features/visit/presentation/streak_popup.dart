@@ -135,6 +135,33 @@ Future<void> showStreakLostPopup(
   );
 }
 
+/// The streak popup's one-time confetti burst, for other screens (the visit
+/// completion screen). Nothing is drawn when reduced motion is on.
+class StreakConfetti extends StatelessWidget {
+  const StreakConfetti({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const IgnorePointer(child: _ConfettiBurst());
+}
+
+/// The streak popup's Mon–Sun row with this week's visits ticked, today
+/// included (it is shown right after a visit).
+class StreakWeekRow extends ConsumerWidget {
+  const StreakWeekRow({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dash = ref.watch(dashboardProvider);
+    return _WeekRow(
+      visited: _weekVisited(
+        dash.hasValue ? dash.value : null,
+        includeToday: true,
+      ),
+    );
+  }
+}
+
 /// Mon (1) through Sun (7) of the current calendar week that have a visit.
 Set<int> _weekVisited(DashboardData? dash, {required bool includeToday}) {
   final now = DateTime.now();

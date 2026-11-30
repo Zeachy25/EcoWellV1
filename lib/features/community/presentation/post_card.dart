@@ -6,6 +6,7 @@ import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../map/domain/green_space.dart';
+import '../../runs/presentation/run_route_preview.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'post_image_collage.dart';
@@ -121,6 +122,9 @@ class PostCard extends StatelessWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(pad, pad, pad - 8, 0),
           child: Row(
+            // Top-aligned so the menu sits on the name's line, not in the
+            // middle of the two lines.
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
                 onTap: onAuthorTap == null
@@ -156,15 +160,22 @@ class PostCard extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          Icons.location_on_outlined,
+                          p.run == null
+                              ? Icons.location_on_outlined
+                              : (p.run!.isRun
+                                    ? Icons.directions_run
+                                    : Icons.directions_walk),
                           size: 14,
                           color: eco.textSecondary,
                         ),
                         const SizedBox(width: 3),
                         Expanded(
                           child: Text(
-                            '${p.placeName} · '
-                            '${postTimeLabel(p.createdAt)}',
+                            [
+                              if (p.run != null) p.run!.title,
+                              if (p.hasPlace) p.placeName,
+                              postTimeLabel(p.createdAt),
+                            ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -178,7 +189,10 @@ class PostCard extends StatelessWidget {
                   ],
                 ),
               ),
-              PopupMenuButton<PostMenuAction>(
+              // Lifted so the dots sit on the name's line.
+              Transform.translate(
+                offset: const Offset(0, -10),
+                child: PopupMenuButton<PostMenuAction>(
                 tooltip: 'More',
                 onSelected: onMenu,
                 itemBuilder: (_) => [
@@ -194,6 +208,7 @@ class PostCard extends StatelessWidget {
                     ),
                 ],
                 icon: Icon(Icons.more_horiz, color: eco.textSecondary),
+              ),
               ),
             ],
           ),
@@ -255,6 +270,18 @@ class PostCard extends StatelessWidget {
                         : 'Original post unavailable',
                   ),
           ),
+
+        // ── Run route (edge to edge) ──
+        if (p.run != null) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            height: Responsive.size(context, 220),
+            child: Semantics(
+              label: 'Map of the ${p.run!.isRun ? 'run' : 'walk'} route',
+              child: RunRoutePreview(route: p.run!.route),
+            ),
+          ),
+        ],
 
         // ── Photos (edge to edge) ──
         if (photoUrls.isNotEmpty) ...[
@@ -392,6 +419,16 @@ abstract final class _PostStats {
   static List<Widget> of(BuildContext context, FeedPost p) {
     final eco = context.eco;
     final out = <Widget>[];
+    final run = p.run;
+    if (run != null) {
+      final pace = run.paceSecondsPerKm;
+      return [
+        _Stat(label: 'Distance', value: '${formatKm(run.distanceMeters)} km'),
+        _Stat(label: 'Time', value: formatTimer(run.durationSeconds)),
+        if (pace != null)
+          _Stat(label: 'Pace', value: '${formatPace(pace)} /km'),
+      ];
+    }
     if (p.visitMinutes != null) {
       out.add(
         _Stat(label: 'Visit', value: formatDuration(p.visitMinutes! * 60.0)),
@@ -415,10 +452,10 @@ abstract final class _PostStats {
         ),
       );
     }
-    if (p.placeScore != null) {
-      out.add(
-        _Stat(label: 'Quiet score', value: p.placeScore!.toStringAsFixed(1)),
-      );
+    // The poster's own quiet rating from this visit, not the place's
+    // average: a post without a visit shows none.
+    if (p.quietLevel != null) {
+      out.add(_Stat(label: 'Quiet', value: '${p.quietLevel}/5'));
     }
     return out;
   }

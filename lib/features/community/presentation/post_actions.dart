@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/logger.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
+import 'community_consent.dart';
 import 'post_card.dart';
 import 'post_discussion_screen.dart';
 import 'post_likers_sheet.dart';
@@ -41,6 +42,9 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Future<void> toggleLike(FeedPost post) async {
     if (!canWritePosts()) return;
     final liked = !post.likedByMe;
+    // A like shows your name to others: it needs Consent A (unliking not).
+    if (liked && !await ensureCommunityConsent(context, ref)) return;
+    if (!mounted) return;
     replacePost(
       post.copyWith(
         likedByMe: liked,
@@ -96,6 +100,7 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       context,
       post: post,
       repo: postRepo,
+      beforeShareToFeed: () => ensureCommunityConsent(context, ref),
       onShared: () {
         postMessage('Shared to your feed.');
         onPostShared();

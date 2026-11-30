@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/status_bar.dart';
 import '../data/community_repository.dart';
+import 'community_consent.dart';
 import 'community_post_details.dart';
 import 'my_day_media_picker_screen.dart';
 
@@ -79,6 +80,8 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
       _showMessage('Choose a location for your story.');
       return;
     }
+    if (!await ensureCommunityConsent(context, ref)) return;
+    if (!mounted) return;
 
     setState(() => _sharing = true);
     try {

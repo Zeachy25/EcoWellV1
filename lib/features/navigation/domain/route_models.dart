@@ -19,7 +19,8 @@ class RouteStep {
   final double distance;
   final double duration;
 
-  /// openrouteservice maneuver code (0 left, 1 right, 6 straight, 10 arrive ...).
+  /// Maneuver code, in openrouteservice numbers (0 left, 1 right, 6 straight,
+  /// 10 arrive ...). Google routes are converted to the same numbers.
   final int type;
   final String? name;
 
@@ -28,13 +29,19 @@ class RouteStep {
   final int endIndex;
 }
 
+/// Where a route came from (the attribution line depends on it).
+enum RouteProvider { google, openrouteservice }
+
 class RouteInfo {
   RouteInfo({
     required this.points,
     required this.distanceMeters,
     required this.durationSeconds,
     required this.steps,
+    this.provider = RouteProvider.openrouteservice,
   }) : cumulative = _cumulativeDistances(points);
+
+  final RouteProvider provider;
 
   final List<LatLng> points;
   final double distanceMeters;

@@ -12,6 +12,7 @@ import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../community/domain/post_attachment.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../data/run_recorder.dart';
@@ -33,7 +34,7 @@ part 'record_run_panels.dart';
 ///   then Resume / Finish;
 /// * Finish opens the Save Activity screen (title, description, how it
 ///   felt, private notes) while the recorder stays paused, so "Resume"
-///   can still continue; Save shows a short "Nice work!" screen.
+///   can still continue; Save shows a short "Well done" screen.
 ///
 /// Works offline; finished runs sync when the network returns.
 class RecordRunScreen extends ConsumerStatefulWidget {
@@ -58,7 +59,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   /// (not finished) while this is set.
   RunRecord? _saveDraft;
 
-  /// The saved run, shown on the "Nice work!" screen.
+  /// The saved run, shown on the "Well done" screen.
   RunRecord? _celebrating;
 
   bool _starting = false;
@@ -386,18 +387,14 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     });
 
     // Upload straight away when online; queued rows are retried by
-    // MainShell whenever the network comes back. The "Nice work!" screen
-    // stays up at least this long either way.
-    await Future.wait([
-      sync
-          .syncAll()
-          .then((synced) {
-            if (synced) container.invalidate(runHistoryProvider);
-          })
-          .catchError((Object _) {}),
-      Future<void>.delayed(const Duration(milliseconds: 2400)),
-    ]);
-    if (mounted && _celebrating != null) context.pop();
+    // MainShell whenever the network comes back. The "Well done" screen
+    // stays until the user taps Done or Share this run.
+    await sync
+        .syncAll()
+        .then((synced) {
+          if (synced) container.invalidate(runHistoryProvider);
+        })
+        .catchError((Object _) {});
   }
 
   Future<void> _discard() async {
@@ -577,9 +574,13 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
 
         final Widget body;
         if (_celebrating != null) {
+          final saved = _celebrating!;
           body = RunCelebrationView(
-            record: _celebrating!,
+            record: saved,
             onDone: () => context.pop(),
+            // Replaces this screen, so Back from the post goes home.
+            onShare: () =>
+                context.pushReplacement('/post/new', extra: RunAttachment(saved)),
           );
         } else if (_saveDraft != null) {
           body = RunSaveView(

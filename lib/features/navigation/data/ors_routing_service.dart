@@ -29,7 +29,7 @@ extension TravelModeX on TravelMode {
 /// Walking directions from openrouteservice (OpenStreetMap data).
 class OrsRoutingService {
   static const _directionsUrl =
-      'https://api.openrouteservice.org/v2/directions';
+      'https://api.heigit.org/openrouteservice/v2/directions';
   static const turnPenaltyMeters = 40.0;
   static const _preferenceRecommended = 'recommended';
   static const _preferenceShortest = 'shortest';

@@ -1,81 +1,157 @@
-/// Bump this when the Terms / Privacy Policy change.
-/// It is saved with each user's consent record.
-const kConsentVersion = '2026-10';
+/// Bump this when the Terms / Privacy Policy change. It is saved with each
+/// user's consent, and anyone whose saved version differs is asked to read
+/// the policy and confirm their choices again (once).
+const kConsentVersion = '2026-12';
+
+/// TODO(before release): fill in the real date.
+const kPolicyLastUpdated = '[date]';
+
+const kPolicyTitle = 'EcoWell Terms of Use and Privacy Policy';
 
 class LegalSection {
-  const LegalSection(this.title, this.body);
+  const LegalSection(this.title, this.body, {this.bullets = const []});
   final String title;
+
+  /// Paragraphs before the bullets (may be empty).
   final String body;
+  final List<String> bullets;
 }
 
-// TODO: This is a DRAFT. Review it with your adviser and replace the
-// [bracketed] items before real users test the app.
+/// Optional Consent A: posts, photos, comments, likes and My Day.
+const kConsentATitle = 'Optional Consent A: Community Feed and MyDay';
+const kConsentAText =
+    'I allow my posts, photos, and comments to be seen by other EcoWell '
+    'users.';
+
+/// Optional Consent B: the AI Wellness Assistant (stored as
+/// profiles.ai_consent_at).
+const kConsentBTitle = 'Optional Consent B: AI Wellness Assistant';
+const kConsentBText =
+    'I allow my chat messages, stress scores, visit history, and the weather '
+    'conditions at my location to be sent to Google Gemini, through a '
+    'Supabase Edge Function, to generate replies and summaries. No data are '
+    'sent to Google Gemini unless this box is ticked.';
+
+const kRequiredConsentText =
+    'I have read and understood this Terms of Use and Privacy Policy. I '
+    'voluntarily agree to the collection and processing of my personal data '
+    'as described, including my location during visits.';
+
+const kOptionalConsentsIntro =
+    'The following are optional and are unticked by default. You may use '
+    'EcoWell without them, and you may change your choice at any time in '
+    'Profile and Settings.';
+
+/// Sections before "Optional Consents".
+const legalSectionsBeforeConsents = <LegalSection>[
+  LegalSection(
+    'About EcoWell',
+    'EcoWell is a mobile application developed by BS Information Technology '
+        'students of Davao Oriental State University (DOrSU), Mati City, as a '
+        'capstone research project. It guides residents to nearby verified '
+        'green spaces and records changes in self-reported stress before and '
+        'after visits. EcoWell is a wellness and research tool. It is not a '
+        'medical device and does not provide diagnosis, treatment, or '
+        'emergency assistance.',
+  ),
+  LegalSection(
+    'Eligibility and Voluntary Participation',
+    'EcoWell is intended for residents of Mati City aged 18 to 60 years. '
+        'Participation is voluntary. Visiting green spaces is requested but '
+        'not required, and you may stop using the application at any time '
+        'without penalty.',
+  ),
+  LegalSection(
+    'Information We Collect',
+    '',
+    bullets: [
+      'Account information: full name, email address, birthdate, and your '
+          'consent choices.',
+      'Location data: GPS location, collected only during visits, and your '
+          'visit records.',
+      'Stress assessment data: PSS-4 scores answered before and after '
+          'visits.',
+      'Wellness data: dashboard records, stress trends, and visit history.',
+      'Optional content: chat messages, posts, photos, and comments, only if '
+          'you enable the related optional features.',
+    ],
+  ),
+  LegalSection(
+    'How We Use Your Information',
+    'We use your information to operate the application, guide you to green '
+        'spaces, compute your Stress Reduction Score, show your wellness '
+        'dashboard, and conduct the capstone research. Research reports use '
+        'participant codes or group results only and do not identify you.',
+  ),
+  LegalSection(
+    'Third-Party Service Providers',
+    'EcoWell relies on the following services. They process your data under '
+        'their own terms, and the researchers cannot control how long they '
+        'retain or how they delete it.',
+    bullets: [
+      'Supabase: stores your account and app records, and runs the server '
+          'functions. Its servers may be located outside the Philippines.',
+      'Google Maps: shows maps and routes.',
+      'Open-Meteo: receives your location coordinates to return weather '
+          'information.',
+      'Google Gemini: used only if you agree to Optional Consent B (see '
+          'Optional Consents).',
+    ],
+  ),
+];
+
+/// Sections after "Optional Consents", before the required consent.
+const legalSectionsAfterConsents = <LegalSection>[
+  LegalSection(
+    'Data Protection',
+    'Your data are protected by encryption in transit (HTTPS) and at rest. '
+        'Access controls ensure that each user can view only his or her own '
+        'records. The Gemini access key is stored on the server and is not '
+        'included in the application. In the event of a personal data '
+        'breach, the researchers will contain the incident, notify their '
+        'adviser and the University’s privacy office, and notify the '
+        'National Privacy Commission and affected users where required by '
+        'law.',
+  ),
+  LegalSection(
+    'Retention and Deletion',
+    'Your data are retained for one (1) year after the panel approves the '
+        'final manuscript. After this period, identifiable data are deleted '
+        'and paper records are shredded. Combined results that do not '
+        'identify you may be retained. You may export your own records as a '
+        'PDF; once exported, the file is outside the researchers’ '
+        'control.',
+  ),
+  LegalSection(
+    'Your Rights',
+    'Under the Data Privacy Act of 2012 (Republic Act No. 10173), you have '
+        'the right to be informed, to access and correct your data, to '
+        'object, to request deletion, and to withdraw your consent at any '
+        'time. Withdrawing consent will not affect you in any way.',
+  ),
+  LegalSection(
+    'Wellness Disclaimer and Support',
+    'EcoWell does not replace professional care. If you feel distressed or '
+        'unsafe, please contact emergency services at 911 or the National '
+        'Center for Mental Health Crisis Hotline at 1553.',
+  ),
+  LegalSection(
+    'Changes to this Policy',
+    'We will notify you within the application if this policy changes in a '
+        'way that affects how your data are used.',
+  ),
+];
+
+/// The whole policy without the consent boxes (the read-only /legal page).
 const legalSections = <LegalSection>[
+  ...legalSectionsBeforeConsents,
   LegalSection(
-    '1. About EcoWell',
-    'EcoWell is a wellness app developed as a BSIT capstone project. '
-        'It helps adults aged 18 to 60 reduce stress by spending time in '
-        'green spaces. Contact: [your email address].',
+    'Optional Consents',
+    kOptionalConsentsIntro,
+    bullets: [
+      '$kConsentATitle. $kConsentAText',
+      '$kConsentBTitle. $kConsentBText',
+    ],
   ),
-  LegalSection(
-    '2. What we collect',
-    'Account details (name, email, birthdate); your answers and scores '
-        'from the short stress checks before and after visits; the green '
-        'spaces you visit and when; your location while the app detects '
-        'arrival at or exit from a green space (we do not keep a continuous '
-        'location trail); posts, photos and comments you share; messages '
-        'with the AI coach; and a device token for notifications.',
-  ),
-  LegalSection(
-    '3. Why we collect it',
-    'To detect your visits, calculate your Stress Reduction Score, show your '
-        'progress, power the community features and reminders, and evaluate '
-        'and improve the app as part of our capstone research.',
-  ),
-  LegalSection(
-    '4. Who can see your data',
-    'Your visits and stress check results are private to you. Posts and '
-        'comments, and your name and profile picture, are visible to other '
-        'EcoWell users. We do not sell your '
-        'data. We use service providers to run the app: Supabase (database '
-        'and hosting), Google (sign-in and maps), and an AI provider for the '
-        'coach. They receive only what is needed to provide their service.',
-  ),
-  LegalSection(
-    '5. Your rights',
-    'Under the Data Privacy Act of 2012 (RA 10173) you have the right to be '
-        'informed, to access and correct your data, to object, to request '
-        'deletion, to withdraw your consent, and to file a complaint with '
-        'the National Privacy Commission. To use these rights, contact '
-        '[your email address].',
-  ),
-  LegalSection(
-    '6. Keeping and deleting data',
-    'We keep your data while your account is active. You can delete your '
-        'account and all the data linked to it at any time in Settings > '
-        'Delete account. Sending chat data to the AI service is optional '
-        '(Settings > Allow AI features) and can be turned off at any time.',
-  ),
-  LegalSection(
-    '7. Security',
-    'Data is encrypted in transit (TLS) and stored encrypted at rest by our '
-        'hosting provider. On your phone, saved stress answers, run routes '
-        'and offline copies of your data are encrypted with AES-256, using a '
-        'key kept in the secure storage of your phone. Access rules make '
-        'sure you '
-        'can only read your own private records. No system is perfectly '
-        'secure, so please use a strong password.',
-  ),
-  LegalSection(
-    '8. Not medical advice',
-    'EcoWell is a wellness tool. It does not diagnose, treat or replace '
-        'professional mental health care. If you are in crisis or need '
-        'urgent help, contact your local emergency services or a crisis '
-        'hotline.',
-  ),
-  LegalSection(
-    '9. Changes',
-    'If these terms change in a significant way, we will ask for your '
-        'consent again.',
-  ),
+  ...legalSectionsAfterConsents,
 ];
