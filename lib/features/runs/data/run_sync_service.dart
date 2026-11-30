@@ -57,13 +57,28 @@ class RunSyncService {
 
   Future<void> _sync(RunRecord run) async {
     try {
-      await _client.from('runs').insert(run.toInsertJson());
+      await _insert(run);
     } on PostgrestException catch (e) {
       // 23505 = the row already exists: an earlier attempt reached the
       // server but its response was lost. Treat it as synced.
       if (e.code != '23505') rethrow;
     }
     await _store.markSynced(run.id);
+  }
+
+  Future<void> _insert(RunRecord run) async {
+    try {
+      await _client.from('runs').insert(run.toInsertJson());
+    } on PostgrestException catch (e) {
+      // PGRST204 = a column is missing: the server still has the runs
+      // table from before the save screen (supabase/runs.sql not re-run).
+      // Upload the run without its title/notes rather than never.
+      if (e.code != 'PGRST204') rethrow;
+      logDebug('Run sync: runs table lacks detail columns; re-run runs.sql');
+      await _client
+          .from('runs')
+          .insert(run.toInsertJson(includeDetails: false));
+    }
   }
 }
 

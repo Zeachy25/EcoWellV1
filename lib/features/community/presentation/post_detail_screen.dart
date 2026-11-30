@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
@@ -79,10 +79,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       appBar: AppBar(
         title: const Text('Post'),
-        backgroundColor: AppColors.background,
+        backgroundColor: context.eco.background,
         surfaceTintColor: Colors.transparent,
       ),
       body: _buildBody(),
@@ -117,6 +117,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
           isMine: post.author.id == _repo.currentUserId,
           onLike: () => toggleLike(post),
           onComments: () => openComments(post),
+          onLikesTap: () => openLikers(post),
           onShare: () => sharePost(post),
           onMenu: (a) => onPostMenu(post, a),
           onAuthorTap: (userId) => context.push('/u/$userId'),

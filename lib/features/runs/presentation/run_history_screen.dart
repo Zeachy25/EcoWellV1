@@ -51,21 +51,47 @@ class RunHistoryScreen extends ConsumerWidget {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${record.type.label} \u00b7 ${formatShortDate(record.startedAt)} '
-                '\u00b7 ${formatTime(record.startedAt)}',
+                record.displayTitle,
                 style: Theme.of(
                   sheetContext,
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
+              Text(
+                '${record.type.label} \u00b7 ${formatShortDate(record.startedAt)} '
+                '\u00b7 ${formatTime(record.startedAt)}',
+                style: Theme.of(sheetContext).textTheme.bodySmall,
+              ),
+              if (record.description != null) ...[
+                const SizedBox(height: 8),
+                Text(record.description!),
+              ],
               const SizedBox(height: 12),
               RunSummaryView(record: record, interactiveMap: true),
+              if (record.feeling != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Felt: ${runFeelingEmojis[record.feeling! - 1]} '
+                  '${runFeelingLabels[record.feeling! - 1]}',
+                ),
+              ],
+              if (record.privateNotes != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.lock_outline, size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(record.privateNotes!)),
+                  ],
+                ),
+              ],
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: () {

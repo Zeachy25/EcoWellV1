@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 
+import '../../core/theme/status_bar.dart';
+
 class FullScreenImageViewer extends StatefulWidget {
   const FullScreenImageViewer({
     super.key,
@@ -78,134 +80,143 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ColoredBox(
-                color: Colors.black.withValues(
-                  alpha: (1 - _dragProgress).clamp(0.0, 1.0),
+    return StatusBarStyle(
+      darkBackground: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: (1 - _dragProgress).clamp(0.0, 1.0),
+                  ),
                 ),
               ),
             ),
-          ),
-          Positioned.fill(
-            child: Dismissible(
-              key: const ValueKey('full_screen_image_viewer'),
-              direction:
-                  _isZoomed ? DismissDirection.none : DismissDirection.down,
-              resizeDuration: null,
-              movementDuration: const Duration(milliseconds: 200),
-              onUpdate: (details) {
-                if (details.progress != _dragProgress) {
-                  setState(() => _dragProgress = details.progress);
-                }
-              },
-              onDismissed: (_) {
-                if (mounted) Navigator.of(context).pop();
-              },
-              child: PhotoViewGallery.builder(
-                itemCount: widget.imageUrls.length,
-                pageController: _pageController,
-                backgroundDecoration: const BoxDecoration(
-                  color: Colors.transparent,
-                ),
-                onPageChanged: (index) {
-                  setState(() {
-                    _index = index;
-                    _isZoomed = _zoomedAt(index);
-                  });
-                },
-                scaleStateChangedCallback: (state) {
-                  final zoomed = state != PhotoViewScaleState.initial;
-                  if (zoomed != _isZoomed) {
-                    setState(() => _isZoomed = zoomed);
+            Positioned.fill(
+              child: Dismissible(
+                key: const ValueKey('full_screen_image_viewer'),
+                direction: _isZoomed
+                    ? DismissDirection.none
+                    : DismissDirection.down,
+                resizeDuration: null,
+                movementDuration: const Duration(milliseconds: 200),
+                onUpdate: (details) {
+                  if (details.progress != _dragProgress) {
+                    setState(() => _dragProgress = details.progress);
                   }
                 },
-                loadingBuilder: (context, progress) {
-                  final expected = progress?.expectedTotalBytes;
-                  final loaded = progress?.cumulativeBytesLoaded;
-                  final value = expected != null && expected > 0 && loaded != null
-                      ? loaded / expected
-                      : null;
-                  return Center(
-                    child: SizedBox(
-                      width: 32,
-                      height: 32,
-                      child: CircularProgressIndicator(
-                        value: value,
-                        strokeWidth: 2.5,
-                        color: Colors.white,
-                      ),
-                    ),
-                  );
+                onDismissed: (_) {
+                  if (mounted) Navigator.of(context).pop();
                 },
-                builder: (context, index) {
-                  return PhotoViewGalleryPageOptions(
-                    imageProvider:
-                        CachedNetworkImageProvider(widget.imageUrls[index]),
-                    initialScale: PhotoViewComputedScale.contained,
-                    minScale: PhotoViewComputedScale.contained * 0.8,
-                    maxScale: PhotoViewComputedScale.covered * 3,
-                    heroAttributes: PhotoViewHeroAttributes(
-                      tag: '${widget.heroTagPrefix}_$index',
-                    ),
-                    scaleStateController: _scaleControllers[index],
-                    onScaleEnd: (_, _, _) => _updateZoomState(index),
-                    errorBuilder: (_, _, _) => const Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white70,
-                        size: 64,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                child: Row(
-                  children: [
-                    Material(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'Close',
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close, color: Colors.white),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        '${_index + 1} / ${widget.imageUrls.length}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
+                child: PhotoViewGallery.builder(
+                  itemCount: widget.imageUrls.length,
+                  pageController: _pageController,
+                  backgroundDecoration: const BoxDecoration(
+                    color: Colors.transparent,
+                  ),
+                  onPageChanged: (index) {
+                    setState(() {
+                      _index = index;
+                      _isZoomed = _zoomedAt(index);
+                    });
+                  },
+                  scaleStateChangedCallback: (state) {
+                    final zoomed = state != PhotoViewScaleState.initial;
+                    if (zoomed != _isZoomed) {
+                      setState(() => _isZoomed = zoomed);
+                    }
+                  },
+                  loadingBuilder: (context, progress) {
+                    final expected = progress?.expectedTotalBytes;
+                    final loaded = progress?.cumulativeBytesLoaded;
+                    final value =
+                        expected != null && expected > 0 && loaded != null
+                        ? loaded / expected
+                        : null;
+                    return Center(
+                      child: SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: CircularProgressIndicator(
+                          value: value,
+                          strokeWidth: 2.5,
                           color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          shadows: [
-                            Shadow(blurRadius: 6, color: Colors.black54),
-                          ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 48),
-                  ],
+                    );
+                  },
+                  builder: (context, index) {
+                    return PhotoViewGalleryPageOptions(
+                      imageProvider: CachedNetworkImageProvider(
+                        widget.imageUrls[index],
+                      ),
+                      initialScale: PhotoViewComputedScale.contained,
+                      minScale: PhotoViewComputedScale.contained * 0.8,
+                      maxScale: PhotoViewComputedScale.covered * 3,
+                      heroAttributes: PhotoViewHeroAttributes(
+                        tag: '${widget.heroTagPrefix}_$index',
+                      ),
+                      scaleStateController: _scaleControllers[index],
+                      onScaleEnd: (_, _, _) => _updateZoomState(index),
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white70,
+                          size: 64,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
-          ),
-        ],
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Material(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close, color: Colors.white),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '${_index + 1} / ${widget.imageUrls.length}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            shadows: [
+                              Shadow(blurRadius: 6, color: Colors.black54),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 48),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

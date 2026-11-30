@@ -212,7 +212,7 @@ class _ColdCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: Responsive.fontSize(context, 13.5),
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
               ),
             ),
         ],
@@ -235,7 +235,7 @@ class _Stat extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: Responsive.fontSize(context, 12),
-            color: AppColors.textSecondary,
+            color: context.eco.textSecondary,
           ),
         ),
         const SizedBox(height: 2),
@@ -245,7 +245,7 @@ class _Stat extends StatelessWidget {
           style: TextStyle(
             fontSize: Responsive.fontSize(context, 15),
             fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
+            color: context.eco.textPrimary,
           ),
         ),
       ],

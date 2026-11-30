@@ -15,6 +15,8 @@ class GreenSpace {
     this.photoUrl,
     this.quietScoreAvg,
     this.quietRatingCount = 0,
+    this.ratingAvg,
+    this.reviewCount = 0,
   });
 
   final String id;
@@ -26,8 +28,14 @@ class GreenSpace {
   final double lat;
   final double lng;
   final List<LatLng> boundary;
+  /// Average quiet level (1..5) from the reviews, and how many there are.
   final double? quietScoreAvg;
   final int quietRatingCount;
+
+  /// Average overall stars (null until someone gave stars) and the number of
+  /// reviews, from `supabase/place_reviews.sql`.
+  final double? ratingAvg;
+  final int reviewCount;
 
   factory GreenSpace.fromJson(Map<String, dynamic> json) {
     return GreenSpace(
@@ -42,6 +50,8 @@ class GreenSpace {
       boundary: _parseBoundary(json['boundary_geojson']),
       quietScoreAvg: (json['quiet_score_avg'] as num?)?.toDouble(),
       quietRatingCount: (json['quiet_rating_count'] as num?)?.toInt() ?? 0,
+      ratingAvg: (json['rating_avg'] as num?)?.toDouble(),
+      reviewCount: (json['review_count'] as num?)?.toInt() ?? 0,
     );
   }
 

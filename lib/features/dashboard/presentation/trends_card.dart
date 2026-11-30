@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../domain/dashboard_models.dart';
 import '../domain/wellness_trends.dart';
 import 'dashboard_card.dart';
@@ -22,12 +23,12 @@ class TrendsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Average stress reduction',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
               ),
             ),
             const SizedBox(height: 12),
@@ -59,7 +60,7 @@ class _Period extends StatelessWidget {
     final now = current.average;
     final before = previous.average;
     final String compare;
-    var compareColor = AppColors.textSecondary;
+    var compareColor = context.eco.textSecondary;
     if (now == null) {
       compare = 'No visits yet';
     } else if (before == null) {
@@ -70,7 +71,7 @@ class _Period extends StatelessWidget {
         compare = 'Same as before';
       } else {
         compare = '${diff > 0 ? '+' : ''}${diff.toStringAsFixed(1)} vs before';
-        compareColor = diff > 0 ? AppColors.primaryGreen : AppColors.scoreLow;
+        compareColor = diff > 0 ? context.eco.accent : AppColors.scoreLow;
       }
     }
     return Column(
@@ -78,22 +79,22 @@ class _Period extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: context.eco.textSecondary),
         ),
         const SizedBox(height: 2),
         Text(
           now == null ? '-' : now.toStringAsFixed(1),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
+            color: context.eco.textPrimary,
           ),
         ),
         Text(
           compare,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: compareColor == AppColors.textSecondary
+            fontWeight: compareColor == context.eco.textSecondary
                 ? FontWeight.w400
                 : FontWeight.w600,
             color: compareColor,

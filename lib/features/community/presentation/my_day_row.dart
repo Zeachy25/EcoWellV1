@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../domain/community_models.dart';
 import 'user_avatar.dart';
 
@@ -112,7 +113,7 @@ class _Tile extends StatelessWidget {
 
   static const _radius = 28.0;
 
-  Widget _avatar() {
+  Widget _avatar(BuildContext context) {
     switch (ring) {
       case _Ring.unseen:
         return UserAvatar(name: name, url: url, radius: _radius, ring: true);
@@ -122,7 +123,7 @@ class _Tile extends StatelessWidget {
           padding: const EdgeInsets.all(1),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: AppColors.cardBorder, width: 2),
+            border: Border.all(color: context.eco.cardBorder, width: 2),
           ),
           child: UserAvatar(name: name, url: url, radius: _radius),
         );
@@ -146,7 +147,7 @@ class _Tile extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                _avatar(),
+                _avatar(context),
                 if (showPlus)
                   Positioned(
                     right: 0,
@@ -159,7 +160,7 @@ class _Tile extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: AppColors.streakOrange,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: context.eco.surface, width: 2),
                         ),
                         child: const Icon(Icons.add,
                             size: 14, color: Colors.white),
@@ -178,7 +179,7 @@ class _Tile extends StatelessWidget {
                 fontSize: 11,
                 fontWeight:
                     ring == _Ring.unseen ? FontWeight.w700 : FontWeight.w500,
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
               ),
             ),
           ],

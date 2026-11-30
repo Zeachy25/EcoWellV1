@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../map/domain/green_space.dart';
 import 'community_post_details.dart';
 
@@ -255,7 +256,7 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
           Text(
             widget.privacyText,
             style: textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
+              color: context.eco.textSecondary,
             ),
           ),
         ],
@@ -284,14 +285,14 @@ class _AddTile extends StatelessWidget {
         width: 104,
         height: 104,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: context.eco.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.cardBorder),
+          border: Border.all(color: context.eco.cardBorder),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: AppColors.forestMid, size: 30),
+            Icon(icon, color: context.eco.greenInkSoft, size: 30),
             const SizedBox(height: 6),
             Text(label, style: const TextStyle(fontSize: 12)),
           ],

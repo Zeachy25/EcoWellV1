@@ -53,7 +53,11 @@ void main() {
     }
     final monday = today.subtract(Duration(days: now.weekday - 1));
     final sunday = monday.add(const Duration(days: 6));
-    final unvisitedDay = monday.add(Duration(days: monday == today ? 1 : 0));
+    // A day of this week without a visit. Skip the 1st of the month: the
+    // streak number on the card is also "1".
+    final unvisitedDay = [
+      for (var i = 0; i < 7; i++) monday.add(Duration(days: i)),
+    ].firstWhere((d) => d != today && d.day != 1);
 
     expect(find.text('Today · ${formatFullDate(now)}'), findsOneWidget);
     expect(find.text('${unvisitedDay.day}'), findsOneWidget);

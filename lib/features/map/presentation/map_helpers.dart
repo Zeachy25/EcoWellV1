@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../domain/green_space.dart';
-
 IconData categoryIcon(String? category) {
   switch (category) {
     case 'park':
@@ -17,10 +15,4 @@ IconData categoryIcon(String? category) {
     default:
       return Icons.nature;
   }
-}
-
-String quietScoreText(GreenSpace s) {
-  final avg = s.quietScoreAvg;
-  if (avg == null) return 'No ratings yet';
-  return '\u2605 ${avg.toStringAsFixed(1)} (${s.quietRatingCount})';
 }

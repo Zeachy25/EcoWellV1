@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/announcement_repository.dart';
 import '../data/release_update_service.dart';
@@ -162,7 +163,7 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: ColoredBox(
-              color: AppColors.background,
+              color: context.eco.background,
               child: OrganicBackgroundCircles(
                 child: Stack(
                   children: [
@@ -200,8 +201,8 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
                           Text(
                             title,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppColors.forestDark,
+                            style: TextStyle(
+                              color: context.eco.greenInk,
                               fontSize: 22,
                               fontWeight: FontWeight.w800,
                             ),
@@ -213,14 +214,14 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
                               vertical: 9,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.mintLight,
+                              color: context.eco.mintLight,
                               borderRadius: BorderRadius.circular(24),
                             ),
                             child: Text(
                               '${release.versionTag ?? 'Latest version'}  ·  ${_sizeLabel(release.downloadSizeBytes)}',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: AppColors.forestDark,
+                              style: TextStyle(
+                                color: context.eco.greenInk,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
@@ -233,26 +234,26 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
                               constraints: const BoxConstraints(maxHeight: 220),
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
-                                color: AppColors.surface,
+                                color: context.eco.surface,
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: AppColors.cardBorder),
+                                border: Border.all(color: context.eco.cardBorder),
                               ),
                               child: SingleChildScrollView(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
+                                    Text(
                                       "What's new",
                                       style: TextStyle(
-                                        color: AppColors.forestDark,
+                                        color: context.eco.greenInk,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
                                       release.message,
-                                      style: const TextStyle(
-                                        color: AppColors.textSecondary,
+                                      style: TextStyle(
+                                        color: context.eco.textSecondary,
                                         height: 1.45,
                                       ),
                                     ),
@@ -267,13 +268,13 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
                               minHeight: 7,
                               borderRadius: BorderRadius.circular(10),
                               color: AppColors.primaryGreen,
-                              backgroundColor: AppColors.mintLight,
+                              backgroundColor: context.eco.mintLight,
                             ),
                             const SizedBox(height: 8),
                             Text(
                               _progressLabel(),
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
+                              style: TextStyle(
+                                color: context.eco.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -371,11 +372,11 @@ class _ReleaseUpdateDialogState extends State<_ReleaseUpdateDialog> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
+                            Text(
                               'Wi-Fi or mobile data required',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: AppColors.textTertiary,
+                                color: context.eco.textTertiary,
                                 fontSize: 11,
                               ),
                             ),
@@ -412,7 +413,7 @@ class _StatusMessage extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isError ? const Color(0xFFFFF1F0) : AppColors.mintLight,
+        color: isError ? context.eco.errorLight : context.eco.mintLight,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -424,7 +425,7 @@ class _StatusMessage extends StatelessWidget {
             child: Text(
               message,
               style: TextStyle(
-                color: isError ? AppColors.scoreLow : AppColors.forestDark,
+                color: isError ? AppColors.scoreLow : context.eco.greenInk,
                 fontSize: 12,
                 height: 1.35,
               ),

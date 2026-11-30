@@ -7,8 +7,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/offline_note.dart';
+import '../../../shared/widgets/underline_tabs.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
 import '../../community/presentation/create_my_day_screen.dart';
@@ -18,6 +21,7 @@ import '../../community/presentation/post_actions.dart';
 import '../../community/presentation/post_card.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../home/data/profile_providers.dart';
+import 'trending_places_section.dart';
 
 /// Explore: a community feed of posts from EcoWell users.
 class ExploreScreen extends ConsumerStatefulWidget {
@@ -38,7 +42,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   bool _hasMore = true;
   bool _failed = false;
   bool _followingOnly = false;
-  int _suggestedKey = 0;
+  /// Bumped by pull-to-refresh so the trending row and the suggestions
+  /// load again.
+  int _refreshKey = 0;
   List<MyDayStory> _stories = [];
   List<FollowedUser> _following = [];
   int _followingRequest = 0;
@@ -116,7 +122,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   }
 
   Future<void> _refresh() async {
-    setState(() => _suggestedKey++);
+    setState(() => _refreshKey++);
     await Future.wait([_load(), _loadStories(), _loadFollowing()]);
   }
 
@@ -252,18 +258,35 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     final myId = _repo.currentUserId;
     final online = ref.watch(isOnlineProvider);
 
+    final pad = Responsive.horizontalPadding(context);
+    final eco = context.eco;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: eco.background,
       appBar: AppBar(
-        title: const Text('Explore'),
+        title: Text(
+          'Explore',
+          style: TextStyle(
+            fontSize: Responsive.fontSize(context, 24),
+            fontWeight: FontWeight.w800,
+            color: eco.textPrimary,
+          ),
+        ),
         centerTitle: false,
-        backgroundColor: AppColors.background,
+        backgroundColor: eco.surface,
         surfaceTintColor: Colors.transparent,
         actions: [
-          IconButton(
-            tooltip: 'New post',
-            onPressed: _create,
-            icon: const Icon(Icons.add_a_photo),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton.filled(
+              tooltip: 'New post',
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _create,
+              icon: const Icon(Icons.add),
+            ),
           ),
         ],
       ),
@@ -272,49 +295,51 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
         child: _feedList(
           myId: myId,
           header: [
-            // The feed below is the last saved copy while offline.
-            if (!online) ...[
-              const _OfflineFeedNote(),
-              SizedBox(height: Responsive.size(context, 12)),
+            // My Day: you, then the people you follow (only shown here,
+            // never in the feed).
+            Container(
+              color: eco.surface,
+              padding: EdgeInsets.fromLTRB(pad, 4, pad, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The feed below is the last saved copy while offline.
+                  if (!online) ...[
+                    const OfflineNote(
+                      message: 'You are offline. Showing the last posts you saw.',
+                    ),
+                    SizedBox(height: Responsive.size(context, 12)),
+                  ],
+                  MyDayRow(
+                    stories: _stories,
+                    following: _following,
+                    myId: myId,
+                    myName: myName,
+                    myAvatar: myAvatar,
+                    onAdd: _createMyDay,
+                    onOpen: _openStory,
+                    onOpenUser: _openFollowedUser,
+                  ),
+                ],
+              ),
+            ),
+
+            // Places to go, on the "For you" tab only.
+            if (!_followingOnly) ...[
+              const SizedBox(height: 8),
+              TrendingPlacesSection(key: ValueKey('trending$_refreshKey')),
             ],
 
-            // My Day stories (only shown here, never in the feed)
-            MyDayRow(
-              stories: _stories,
-              following: _following,
-              myId: myId,
-              myName: myName,
-              myAvatar: myAvatar,
-              onAdd: _createMyDay,
-              onOpen: _openStory,
-              onOpenUser: _openFollowedUser,
-            ),
-            SizedBox(height: Responsive.size(context, 16)),
-
-            // Suggested people
-            SuggestedUsersSection(
-              key: ValueKey(_suggestedKey),
-              onFollowChanged: _applyFollowChange,
-            ),
-            SizedBox(height: Responsive.size(context, 16)),
-
-            // All / Following
-            Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('All'),
-                  selected: !_followingOnly,
-                  onSelected: (_) => _setFilter(false),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Following'),
-                  selected: _followingOnly,
-                  onSelected: (_) => _setFilter(true),
-                ),
+            // For you / Following
+            const SizedBox(height: 8),
+            UnderlineTabs(
+              tabs: const [
+                UnderlineTab('For you'),
+                UnderlineTab('Following'),
               ],
+              selected: _followingOnly ? 1 : 0,
+              onChanged: (i) => _setFilter(i == 1),
             ),
-            SizedBox(height: Responsive.size(context, 12)),
 
             ..._feedStates(myId),
           ],
@@ -326,11 +351,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   /// Loading, error and empty states of the feed (posts come from
   /// [_feedList]).
   List<Widget> _feedStates(String myId) {
+    final pad = Responsive.horizontalPadding(context);
     if (_loading) {
-      return const [
+      return [
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: FeedSkeleton(count: 3),
+          padding: EdgeInsets.fromLTRB(pad, 12, pad, 8),
+          child: const FeedSkeleton(count: 3),
         ),
       ];
     }
@@ -350,6 +376,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
         ),
       ];
     }
+    if (_posts.isEmpty && _followingOnly) {
+      return [_FollowingEmpty(
+        refreshKey: _refreshKey,
+        onFollowChanged: _onSuggestedFollow,
+      )];
+    }
     if (_posts.isEmpty) {
       return [
         Padding(
@@ -362,18 +394,14 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
                 color: AppColors.mintGreen,
               ),
               const SizedBox(height: 12),
-              Text(
-                _followingOnly
-                    ? 'Posts from people you follow will appear here. '
-                          'Follow someone from the suggestions above.'
-                    : 'No posts yet. Be the first to share a moment!',
+              const Text(
+                'No posts yet. Be the first to share a moment!',
                 textAlign: TextAlign.center,
               ),
-              if (!_followingOnly)
-                TextButton(
-                  onPressed: _create,
-                  child: const Text('Share a moment'),
-                ),
+              TextButton(
+                onPressed: _create,
+                child: const Text('Share a moment'),
+              ),
             ],
           ),
         ),
@@ -393,12 +421,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     return ListView.builder(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        Responsive.horizontalPadding(context),
-        Responsive.size(context, 4),
-        Responsive.horizontalPadding(context),
-        Responsive.size(context, 24),
-      ),
+      // Sections and posts run edge to edge; each pads its own content.
+      padding: EdgeInsets.only(bottom: Responsive.size(context, 24)),
       itemCount: header.length + posts.length + footer,
       itemBuilder: (context, i) {
         if (i < header.length) return header[i];
@@ -415,39 +439,78 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     isMine: post.author.id == myId,
     onLike: () => toggleLike(post),
     onComments: () => openComments(post),
+    onLikesTap: () => openLikers(post),
     onShare: () => sharePost(post),
     onMenu: (a) => onPostMenu(post, a),
     onAuthorTap: (userId) => context.push('/u/$userId'),
     onPlaceTap: (space) =>
         context.push<void>('/location/${space.id}', extra: space),
+    edgeToEdge: true,
   );
+
+  /// Followed someone from the Following tab's suggestions: keep My Day in
+  /// step and load their posts into the (until now empty) tab.
+  void _onSuggestedFollow(SuggestedUser user) {
+    _applyFollowChange(user);
+    if (user.following && _followingOnly) unawaited(_load());
+  }
 }
 
-/// Shown at the top of Explore while offline: what is listed is the last
-/// feed that was saved on the phone.
-class _OfflineFeedNote extends StatelessWidget {
-  const _OfflineFeedNote();
+/// The Following tab when it has no posts: a short note, then people to
+/// follow (the suggestions used to sit at the top of the whole feed).
+class _FollowingEmpty extends StatelessWidget {
+  const _FollowingEmpty({
+    required this.refreshKey,
+    required this.onFollowChanged,
+  });
+
+  final int refreshKey;
+  final ValueChanged<SuggestedUser> onFollowChanged;
 
   @override
   Widget build(BuildContext context) {
+    final eco = context.eco;
+    final pad = Responsive.horizontalPadding(context);
     return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.orangeLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.streakOrange.withValues(alpha: 0.4),
-        ),
-      ),
-      child: const Row(
+      color: eco.surface,
+      margin: const EdgeInsets.only(top: 8),
+      padding: EdgeInsets.fromLTRB(pad, 24, pad, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.cloud_off, size: 18, color: AppColors.streakOrange),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'You are offline. Showing the last posts you saw.',
-              style: TextStyle(fontSize: 12),
+          Center(
+            child: Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: eco.mintLight,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.eco, color: AppColors.primaryGreen),
             ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No posts from people you follow yet',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: eco.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Follow people to see their green space visits here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, color: eco.textSecondary),
+          ),
+          const SizedBox(height: 20),
+          SuggestedUsersSection(
+            key: ValueKey('suggested$refreshKey'),
+            title: 'Suggested for you',
+            onFollowChanged: onFollowChanged,
           ),
         ],
       ),

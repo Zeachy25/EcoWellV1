@@ -149,11 +149,12 @@ class RunRecorder {
     _startTimers();
   }
 
-  /// Stops recording and returns the finished run (not yet saved).
-  RunRecord finish() {
+  /// The run so far, without stopping anything. The save screen shows it
+  /// while the recorder stays paused, so "Resume" can still continue.
+  RunRecord snapshot() {
     final s = state.value;
     final now = DateTime.now();
-    final record = RunRecord(
+    return RunRecord(
       id: _activeId ?? newRunId(),
       userId: '',
       type: s.type,
@@ -163,6 +164,11 @@ class RunRecorder {
       durationSeconds: s.elapsedSeconds,
       path: List<RunPoint>.of(_points),
     );
+  }
+
+  /// Stops recording and returns the finished run (not yet saved).
+  RunRecord finish() {
+    final record = snapshot();
     _teardown();
     state.value = const RunState(phase: RunPhase.finished);
     return record;

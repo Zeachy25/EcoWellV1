@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/config.dart';
 import '../../../core/deep_links.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/ecowell_logo.dart';
@@ -68,7 +69,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.eco.background,
       body: OrganicBackgroundCircles(
         child: Center(
           child: FadeTransition(
@@ -111,7 +112,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                       fontSize: Responsive.fontSize(context, 36),
                       fontWeight: FontWeight.w800,
                       fontFamily: 'serif',
-                      color: AppColors.forestDark,
+                      color: context.eco.greenInk,
                       letterSpacing: 0.5,
                     ),
                   ),
@@ -121,7 +122,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     style: TextStyle(
                       fontSize: Responsive.fontSize(context, 14),
                       fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary,
+                      color: context.eco.textSecondary,
                       letterSpacing: 0.3,
                     ),
                   ),

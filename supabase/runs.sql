@@ -45,6 +45,27 @@ create policy "runs delete own"
   using (user_id = auth.uid());
 
 -- ---------------------------------------------------------------------------
+-- Save Activity screen (Strava-style): title, description, how it felt and
+-- private notes. Older app versions simply leave these null.
+-- ---------------------------------------------------------------------------
+alter table public.runs add column if not exists title text;
+alter table public.runs add column if not exists description text;
+alter table public.runs add column if not exists feeling smallint;
+alter table public.runs add column if not exists private_notes text;
+
+alter table public.runs drop constraint if exists runs_feeling_range;
+alter table public.runs add constraint runs_feeling_range
+  check (feeling is null or feeling between 1 and 5);
+
+alter table public.runs drop constraint if exists runs_text_lengths;
+alter table public.runs add constraint runs_text_lengths
+  check (
+    coalesce(char_length(title), 0) <= 80
+    and coalesce(char_length(description), 0) <= 2000
+    and coalesce(char_length(private_notes), 0) <= 2000
+  );
+
+-- ---------------------------------------------------------------------------
 -- Optional cleanup: the old guided "Quick Run" activity is no longer used
 -- (the app now records real walks/runs). Only run this if the activities
 -- table still has a quick_run row. Never touches activity_logs history.

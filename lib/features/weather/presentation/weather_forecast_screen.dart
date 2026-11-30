@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/region.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../map/data/map_providers.dart';
@@ -14,11 +15,6 @@ import '../../map/domain/green_space.dart';
 import '../data/weather_providers.dart';
 import '../domain/weather_models.dart';
 
-const _background = AppColors.background;
-const _surface = AppColors.surface;
-const _surfaceLight = AppColors.surfaceMuted;
-const _muted = AppColors.textSecondary;
-const _accent = AppColors.primaryGreen;
 
 class WeatherForecastScreen extends ConsumerWidget {
   const WeatherForecastScreen({super.key});
@@ -30,12 +26,12 @@ class WeatherForecastScreen extends ConsumerWidget {
     final position = ref.watch(weatherPositionProvider);
 
     return Scaffold(
-      backgroundColor: _background,
+      backgroundColor: context.eco.background,
       appBar: AppBar(
-        backgroundColor: _background,
+        backgroundColor: context.eco.background,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        foregroundColor: AppColors.forestDark,
+        foregroundColor: context.eco.greenInk,
         title: const Text('Weather outlook'),
         actions: [
           IconButton(
@@ -55,7 +51,7 @@ class WeatherForecastScreen extends ConsumerWidget {
             );
           },
           data: (data) => RefreshIndicator(
-            color: _accent,
+            color: context.eco.accent,
             onRefresh: () async {
               ref.invalidate(weatherForecastProvider);
               await ref.read(weatherForecastProvider.future);
@@ -87,8 +83,8 @@ class WeatherForecastScreen extends ConsumerWidget {
                 const SizedBox(height: 5),
                 Text(
                   data.current.tip,
-                  style: const TextStyle(
-                    color: _muted,
+                  style: TextStyle(
+                    color: context.eco.textSecondary,
                     fontSize: 12,
                     height: 1.4,
                   ),
@@ -100,10 +96,10 @@ class WeatherForecastScreen extends ConsumerWidget {
                   onOpen: (space) => context.push('/navigate', extra: space),
                 ),
                 const SizedBox(height: 20),
-                const Center(
+                Center(
                   child: Text(
                     'Weather forecast by Open-Meteo',
-                    style: TextStyle(color: _muted, fontSize: 11),
+                    style: TextStyle(color: context.eco.textSecondary, fontSize: 11),
                   ),
                 ),
               ],
@@ -125,13 +121,15 @@ class _CurrentConditions extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.mintLight, Colors.white],
+        gradient: LinearGradient(
+          // Ends in the theme surface (white in light, dark green in dark),
+          // so the stats on the right stay readable in both modes.
+          colors: [context.eco.mintLight, context.eco.surface],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
         boxShadow: [
           BoxShadow(
             color: AppColors.forestDark.withValues(alpha: 0.07),
@@ -145,23 +143,23 @@ class _CurrentConditions extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.location_on_outlined, color: _accent, size: 16),
+              Icon(Icons.location_on_outlined, color: context.eco.accent, size: 16),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
                   data.placeLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(
+                    color: context.eco.textSecondary,
                     fontSize: 12,
                   ),
                 ),
               ),
-              const _Pill(
+              _Pill(
                 icon: Icons.cloud_outlined,
                 label: 'LIVE WEATHER',
-                color: _accent,
+                color: context.eco.accent,
               ),
             ],
           ),
@@ -175,8 +173,8 @@ class _CurrentConditions extends StatelessWidget {
                   children: [
                     Text(
                       '${data.tempC.round()}°C',
-                      style: const TextStyle(
-                        color: AppColors.forestDark,
+                      style: TextStyle(
+                        color: context.eco.greenInk,
                         fontSize: 48,
                         height: 1,
                         fontWeight: FontWeight.w300,
@@ -185,15 +183,15 @@ class _CurrentConditions extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       data.description,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
+                      style: TextStyle(
+                        color: context.eco.textPrimary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(data.icon, color: AppColors.primaryGreen, size: 58),
+              Icon(data.icon, color: context.eco.accent, size: 58),
               const SizedBox(width: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,22 +218,22 @@ class _CurrentConditions extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             decoration: BoxDecoration(
-              color: AppColors.mintLight,
+              color: context.eco.mintLight,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
-                const Icon(Icons.wb_sunny_outlined, color: _accent, size: 16),
+                Icon(Icons.wb_sunny_outlined, color: context.eco.accent, size: 16),
                 const SizedBox(width: 7),
-                const Text(
+                Text(
                   'UV INDEX',
-                  style: TextStyle(color: _muted, fontSize: 10),
+                  style: TextStyle(color: context.eco.textSecondary, fontSize: 10),
                 ),
                 const Spacer(),
                 Text(
                   data.uvIndex.toStringAsFixed(0),
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
+                  style: TextStyle(
+                    color: context.eco.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -270,31 +268,31 @@ class _HourlyOutlook extends StatelessWidget {
             width: 72,
             padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 7),
             decoration: BoxDecoration(
-              color: _surface,
+              color: context.eco.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.eco.cardBorder),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   _hourLabel(hour.time),
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
+                  style: TextStyle(
+                    color: context.eco.textSecondary,
                     fontSize: 10,
                   ),
                 ),
-                Icon(hour.icon, color: _accent, size: 21),
+                Icon(hour.icon, color: context.eco.accent, size: 21),
                 Text(
                   '${hour.temperatureC.round()}°',
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
+                  style: TextStyle(
+                    color: context.eco.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
                   '${hour.precipitationProbability}% rain',
-                  style: const TextStyle(color: _muted, fontSize: 9),
+                  style: TextStyle(color: context.eco.textSecondary, fontSize: 9),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -329,9 +327,9 @@ class _SevenDayForecast extends StatelessWidget {
             width: 84,
             padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
             decoration: BoxDecoration(
-              color: _surface,
+              color: context.eco.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.eco.cardBorder),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -339,23 +337,23 @@ class _SevenDayForecast extends StatelessWidget {
                 Text(
                   _dayLabel(day.date, index),
                   style: TextStyle(
-                    color: index == 0 ? _accent : _muted,
+                    color: index == 0 ? context.eco.accent : context.eco.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                Icon(day.icon, color: AppColors.primaryGreen, size: 22),
+                Icon(day.icon, color: context.eco.accent, size: 22),
                 Text(
                   '${day.highC.round()}° / ${day.lowC.round()}°',
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
+                  style: TextStyle(
+                    color: context.eco.textPrimary,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
                   '${day.precipitationProbability}% rain',
-                  style: const TextStyle(color: _muted, fontSize: 9),
+                  style: TextStyle(color: context.eco.textSecondary, fontSize: 9),
                 ),
               ],
             ),
@@ -443,10 +441,10 @@ class _PlaceCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Material(
-        color: _surface,
+        color: context.eco.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
-          side: const BorderSide(color: AppColors.cardBorder),
+          side: BorderSide(color: context.eco.cardBorder),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(15),
@@ -479,8 +477,8 @@ class _PlaceCard extends StatelessWidget {
                         space.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
+                        style: TextStyle(
+                          color: context.eco.textPrimary,
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
@@ -492,8 +490,8 @@ class _PlaceCard extends StatelessWidget {
                             : space.categoryLabel,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _muted,
+                        style: TextStyle(
+                          color: context.eco.textSecondary,
                           fontSize: 11,
                           height: 1.3,
                         ),
@@ -501,9 +499,9 @@ class _PlaceCard extends StatelessWidget {
                       const SizedBox(height: 7),
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.park_outlined,
-                            color: _accent,
+                            color: context.eco.accent,
                             size: 13,
                           ),
                           const SizedBox(width: 4),
@@ -512,8 +510,8 @@ class _PlaceCard extends StatelessWidget {
                               space.categoryLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: _accent,
+                              style: TextStyle(
+                                color: context.eco.accent,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -522,8 +520,8 @@ class _PlaceCard extends StatelessWidget {
                           if (distanceMeters != null)
                             Text(
                               _formatDistance(distanceMeters!),
-                              style: const TextStyle(
-                                color: _muted,
+                              style: TextStyle(
+                                color: context.eco.textSecondary,
                                 fontSize: 10,
                               ),
                             ),
@@ -533,7 +531,7 @@ class _PlaceCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 7),
-                const Icon(Icons.arrow_forward_ios, color: _muted, size: 14),
+                Icon(Icons.arrow_forward_ios, color: context.eco.textSecondary, size: 14),
               ],
             ),
           ),
@@ -548,9 +546,9 @@ class _PlaceImagePlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    color: _surfaceLight,
+    color: context.eco.surfaceMuted,
     alignment: Alignment.center,
-    child: const Icon(Icons.park_outlined, color: _accent),
+    child: Icon(Icons.park_outlined, color: context.eco.accent),
   );
 }
 
@@ -564,9 +562,16 @@ class _CurrentStat extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(icon, color: _accent, size: 14),
+      Icon(icon, color: context.eco.accent, size: 14),
       const SizedBox(width: 5),
-      Text(label, style: const TextStyle(color: _muted, fontSize: 10)),
+      Text(
+        label,
+        style: TextStyle(
+          color: context.eco.textPrimary,
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     ],
   );
 }
@@ -616,8 +621,8 @@ class _SectionHeading extends StatelessWidget {
       Expanded(
         child: Text(
           title,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
+          style: TextStyle(
+            color: context.eco.textPrimary,
             fontWeight: FontWeight.w700,
             fontSize: 16,
           ),
@@ -625,7 +630,7 @@ class _SectionHeading extends StatelessWidget {
       ),
       Text(
         trailing,
-        style: const TextStyle(color: _muted, fontSize: 9, letterSpacing: 0.5),
+        style: TextStyle(color: context.eco.textSecondary, fontSize: 9, letterSpacing: 0.5),
       ),
     ],
   );
@@ -641,11 +646,11 @@ class _EmptyForecast extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: _surface,
+      color: context.eco.surface,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppColors.cardBorder),
+      border: Border.all(color: context.eco.cardBorder),
     ),
-    child: Text(message, style: const TextStyle(color: _muted, fontSize: 12)),
+    child: Text(message, style: TextStyle(color: context.eco.textSecondary, fontSize: 12)),
   );
 }
 
@@ -661,12 +666,12 @@ class _ForecastError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cloud_off_outlined, color: _muted, size: 42),
+          Icon(Icons.cloud_off_outlined, color: context.eco.textSecondary, size: 42),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Could not load the weather forecast.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textPrimary),
+            style: TextStyle(color: context.eco.textPrimary),
           ),
           const SizedBox(height: 8),
           FilledButton.icon(

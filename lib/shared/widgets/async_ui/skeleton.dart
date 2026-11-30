@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 
+/// Skeleton colours. A null colour comes from the current theme
+/// (`context.eco`), so skeletons follow light and dark mode.
 class SkeletonStyle {
-  final Color base;
-  final Color highlight;
-  final Color border;
+  final Color? base;
+  final Color? highlight;
+  final Color? border;
+  final bool mintHighlight;
   final BorderRadius borderRadius;
   final Duration duration;
 
   const SkeletonStyle({
-    this.base = AppColors.surfaceMuted,
-    this.highlight = AppColors.surface,
-    this.border = AppColors.cardBorder,
+    this.base,
+    this.highlight,
+    this.border,
+    this.mintHighlight = false,
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
     this.duration = const Duration(milliseconds: 1400),
   });
@@ -20,9 +24,14 @@ class SkeletonStyle {
   static const SkeletonStyle standard = SkeletonStyle();
 
   static const SkeletonStyle subtle = SkeletonStyle(
-    highlight: AppColors.mintLight,
+    mintHighlight: true,
     border: Colors.transparent,
   );
+
+  Color baseOf(EcoColors eco) => base ?? eco.surfaceMuted;
+  Color highlightOf(EcoColors eco) =>
+      highlight ?? (mintHighlight ? eco.mintLight : eco.surface);
+  Color borderOf(EcoColors eco) => border ?? eco.cardBorder;
 }
 
 class Skeleton extends StatefulWidget {
@@ -96,13 +105,14 @@ class _SkeletonState extends State<Skeleton>
   @override
   Widget build(BuildContext context) {
     final radius = widget.borderRadius ?? widget.style.borderRadius;
+    final eco = context.eco;
     final base = Container(
       width: widget.width,
       height: widget.height,
       decoration: BoxDecoration(
-        color: widget.style.base,
+        color: widget.style.baseOf(eco),
         borderRadius: radius,
-        border: Border.all(color: widget.style.border),
+        border: Border.all(color: widget.style.borderOf(eco)),
       ),
     );
 
@@ -125,7 +135,7 @@ class _SkeletonState extends State<Skeleton>
                     end: Alignment.centerRight,
                     colors: [
                       Colors.transparent,
-                      widget.style.highlight,
+                      widget.style.highlightOf(eco),
                       Colors.transparent,
                     ],
                     stops: const [0.25, 0.5, 0.75],

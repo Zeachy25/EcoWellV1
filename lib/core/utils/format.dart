@@ -4,6 +4,9 @@ String formatDistance(double meters) {
   return '${(meters / 1000).toStringAsFixed(1)} km';
 }
 
+/// Live run distance in kilometres with two decimals: 690 -> "0.69".
+String formatKm(double meters) => (meters / 1000).toStringAsFixed(2);
+
 /// 40 -> "< 1 min", 600 -> "10 min", 4500 -> "1 h 15 min"
 String formatDuration(double seconds) {
   final minutes = (seconds / 60).round();

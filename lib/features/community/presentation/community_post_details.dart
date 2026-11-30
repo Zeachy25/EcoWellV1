@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
@@ -201,9 +202,9 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: context.eco.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.eco.cardBorder),
             ),
             child: Row(
               children: [

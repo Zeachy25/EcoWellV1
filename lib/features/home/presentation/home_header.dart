@@ -204,7 +204,7 @@ class _StreakRow extends StatelessWidget {
       button: true,
       label: subtitle == null ? _title : '$_title. $subtitle',
       child: Material(
-        color: lost ? AppColors.surfaceMuted : AppColors.orangeLight,
+        color: lost ? context.eco.surfaceMuted : context.eco.orangeLight,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: onTap,
@@ -218,7 +218,7 @@ class _StreakRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: lost
-                    ? AppColors.cardBorder
+                    ? context.eco.cardBorder
                     : AppColors.streakOrange.withValues(alpha: 0.4),
               ),
             ),
@@ -226,7 +226,7 @@ class _StreakRow extends StatelessWidget {
               children: [
                 Icon(
                   Icons.local_fire_department,
-                  color: lost ? AppColors.textTertiary : AppColors.streakOrange,
+                  color: lost ? context.eco.textTertiary : AppColors.streakOrange,
                   size: 26,
                 ),
                 SizedBox(width: Responsive.size(context, 10)),
@@ -239,7 +239,7 @@ class _StreakRow extends StatelessWidget {
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: Responsive.fontSize(context, 15),
-                          color: AppColors.textPrimary,
+                          color: context.eco.textPrimary,
                         ),
                       ),
                       if (subtitle != null)
@@ -247,13 +247,13 @@ class _StreakRow extends StatelessWidget {
                           subtitle,
                           style: TextStyle(
                             fontSize: Responsive.fontSize(context, 12),
-                            color: AppColors.textSecondary,
+                            color: context.eco.textSecondary,
                           ),
                         ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                Icon(Icons.chevron_right, color: context.eco.textSecondary),
               ],
             ),
           ),
@@ -274,7 +274,7 @@ class _OfflineBanner extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(Responsive.size(context, 12)),
       decoration: BoxDecoration(
-        color: AppColors.orangeLight,
+        color: context.eco.orangeLight,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: AppColors.streakOrange.withValues(alpha: 0.4),
@@ -289,7 +289,7 @@ class _OfflineBanner extends StatelessWidget {
               'No connection. Some content could not be loaded.',
               style: TextStyle(
                 fontSize: Responsive.fontSize(context, 12),
-                color: AppColors.textPrimary,
+                color: context.eco.textPrimary,
               ),
             ),
           ),
@@ -346,7 +346,7 @@ class _SectionHeader extends StatelessWidget {
             style: TextStyle(
               fontSize: Responsive.fontSize(context, 18),
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: context.eco.textPrimary,
             ),
           ),
           if (subtitle != null) ...[
@@ -356,7 +356,7 @@ class _SectionHeader extends StatelessWidget {
               style: TextStyle(
                 fontSize: Responsive.fontSize(context, 12.5),
                 height: 1.35,
-                color: AppColors.textSecondary,
+                color: context.eco.textSecondary,
               ),
             ),
           ],

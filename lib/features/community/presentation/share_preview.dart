@@ -1,7 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../map/domain/green_space.dart';
@@ -33,9 +33,9 @@ class PostSharePreview extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(Responsive.radius(context, 14)),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -60,7 +60,7 @@ class PostSharePreview extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: AppColors.textPrimary,
+                          color: context.eco.textPrimary,
                           fontSize: Responsive.fontSize(context, 14),
                           fontWeight: FontWeight.w700,
                         ),
@@ -71,7 +71,7 @@ class PostSharePreview extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.eco.textSecondary,
                           fontSize: Responsive.fontSize(context, 12),
                         ),
                       ),
@@ -89,7 +89,7 @@ class PostSharePreview extends StatelessWidget {
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: AppColors.textPrimary,
+                  color: context.eco.textPrimary,
                   fontSize: Responsive.fontSize(context, 14),
                   height: 1.35,
                 ),
@@ -133,13 +133,13 @@ class PlaceSharePreview extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(Responsive.radius(context, 14)),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
-        color: AppColors.surface,
+        color: context.eco.surface,
         child: InkWell(
           onTap: onTap,
           child: Column(
@@ -153,13 +153,13 @@ class PlaceSharePreview extends StatelessWidget {
                     imageUrl: photo,
                     fit: BoxFit.cover,
                     placeholder: (_, _) =>
-                        const ColoredBox(color: AppColors.surfaceMuted),
-                    errorWidget: (_, _, _) => const ColoredBox(
-                      color: AppColors.surfaceMuted,
+                        ColoredBox(color: context.eco.surfaceMuted),
+                    errorWidget: (_, _, _) => ColoredBox(
+                      color: context.eco.surfaceMuted,
                       child: Center(
                         child: Icon(
                           Icons.image_not_supported_outlined,
-                          color: AppColors.textTertiary,
+                          color: context.eco.textTertiary,
                         ),
                       ),
                     ),
@@ -169,12 +169,12 @@ class PlaceSharePreview extends StatelessWidget {
                 Container(
                   width: double.infinity,
                   height: 92,
-                  color: AppColors.mintLight,
-                  child: const Center(
+                  color: context.eco.mintLight,
+                  child: Center(
                     child: Icon(
                       Icons.park_outlined,
                       size: 34,
-                      color: AppColors.primaryGreen,
+                      color: context.eco.accent,
                     ),
                   ),
                 ),
@@ -192,7 +192,7 @@ class PlaceSharePreview extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: AppColors.textPrimary,
+                              color: context.eco.textPrimary,
                               fontSize: Responsive.fontSize(context, 16),
                               fontWeight: FontWeight.w700,
                             ),
@@ -210,7 +210,7 @@ class PlaceSharePreview extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: context.eco.textSecondary,
                         fontSize: Responsive.fontSize(context, 12),
                       ),
                     ),
@@ -221,7 +221,7 @@ class PlaceSharePreview extends StatelessWidget {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.eco.textSecondary,
                           fontSize: Responsive.fontSize(context, 13),
                           height: 1.35,
                         ),
@@ -229,13 +229,13 @@ class PlaceSharePreview extends StatelessWidget {
                     ],
                     if (onTap != null) ...[
                       const SizedBox(height: 8),
-                      const Row(
+                      Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             'View place',
                             style: TextStyle(
-                              color: AppColors.primaryGreen,
+                              color: context.eco.accent,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -243,7 +243,7 @@ class PlaceSharePreview extends StatelessWidget {
                           Icon(
                             Icons.chevron_right,
                             size: 18,
-                            color: AppColors.primaryGreen,
+                            color: context.eco.accent,
                           ),
                         ],
                       ),
@@ -273,19 +273,19 @@ class UnavailableShareCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
+        color: context.eco.surfaceMuted,
         borderRadius: BorderRadius.circular(Responsive.radius(context, 14)),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
       ),
       child: Row(
         children: [
-          const Icon(Icons.link_off, color: AppColors.textTertiary),
+          Icon(Icons.link_off, color: context.eco.textTertiary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.eco.textSecondary,
                 fontSize: Responsive.fontSize(context, 13),
                 fontWeight: FontWeight.w600,
               ),
@@ -307,22 +307,22 @@ class _ScoreBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.mintLight,
+        color: context.eco.mintLight,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.spa_outlined,
             size: 14,
-            color: AppColors.primaryGreen,
+            color: context.eco.accent,
           ),
           const SizedBox(width: 4),
           Text(
             score.toStringAsFixed(1),
             style: TextStyle(
-              color: AppColors.primaryGreen,
+              color: context.eco.accent,
               fontSize: Responsive.fontSize(context, 12),
               fontWeight: FontWeight.w700,
             ),

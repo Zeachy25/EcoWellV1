@@ -7,13 +7,14 @@ import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/utils/format.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
-import '../../community/presentation/comments_sheet.dart';
-import '../../community/presentation/user_avatar.dart';
+import '../../community/presentation/share_sheet.dart';
+import '../../reviews/domain/place_review.dart';
+import '../../reviews/presentation/place_reviews_section.dart';
 import '../domain/geo_utils.dart';
 import '../domain/green_space.dart';
 
@@ -34,29 +35,22 @@ class LocationDetailsView extends ConsumerStatefulWidget {
 
 class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
   Map<String, PlaceSocial> _allSocial = {};
-  List<PlaceComment> _comments = [];
-  bool _commentsLoading = true;
-  bool _commentsFailed = false;
   bool _socialFailed = false;
   bool _liking = false;
   bool _checkingLocation = false;
 
+  /// Replaced to reload the reviews after a visit.
+  Key _reviewsKey = UniqueKey();
+
   CommunityRepository get _community => ref.read(communityRepositoryProvider);
 
   PlaceSocial get _social =>
-      _allSocial[widget.space.id] ??
-      PlaceSocial(
-        placeId: widget.space.id,
-        likeCount: 0,
-        commentCount: 0,
-        likedByMe: false,
-      );
+      _allSocial[widget.space.id] ?? PlaceSocial.none(widget.space.id);
 
   @override
   void initState() {
     super.initState();
     _loadSocial();
-    _loadComments();
   }
 
   Future<void> _loadSocial() async {
@@ -79,25 +73,6 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
     } catch (e) {
       logDebug('Location detail social error: $e');
       if (mounted) setState(() => _socialFailed = true);
-    }
-  }
-
-  Future<void> _loadComments() async {
-    try {
-      final comments = await _community.fetchPlaceComments(widget.space.id);
-      if (!mounted) return;
-      setState(() {
-        _comments = comments.reversed.take(3).toList();
-        _commentsLoading = false;
-        _commentsFailed = false;
-      });
-    } catch (e) {
-      logDebug('Location detail comments error: $e');
-      if (!mounted) return;
-      setState(() {
-        _commentsLoading = false;
-        _commentsFailed = true;
-      });
     }
   }
 
@@ -141,26 +116,17 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
     }
   }
 
-  void _openComments() {
-    if (!ref.read(isOnlineProvider)) {
-      _showConnectionMessage();
-      return;
-    }
-    showPlaceCommentsSheet(
-      context,
-      placeId: widget.space.id,
-      onCountChanged: (count) {
-        if (!mounted) return;
-        setState(() {
-          _allSocial[widget.space.id] = _social.copyWith(commentCount: count);
-        });
-        _community.cachePlaceSocial(_allSocial).catchError((Object error) {
-          logDebug('Could not cache location comments count: $error');
-        });
-        _loadComments();
-      },
-    );
-  }
+  Future<void> _share() => openShareForPlace(
+    context,
+    place: widget.space,
+    repo: _community,
+    onShared: () {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Shared to your feed.')));
+    },
+  );
 
   Future<void> _startCheckIn() async {
     if (_checkingLocation) return;
@@ -203,10 +169,20 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
         extra: widget.space,
       );
     }
+    // Back from the visit: show the review that may have been posted.
+    if (mounted) setState(() => _reviewsKey = UniqueKey());
   }
 
-  Widget _heroFallback() => const DecoratedBox(
-    decoration: BoxDecoration(gradient: AppColors.heroCardGradient),
+  Widget _heroFallback(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: context.isDarkMode
+          ? LinearGradient(
+              colors: [context.eco.mintSoft, context.eco.mintLight],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            )
+          : AppColors.heroCardGradient,
+    ),
     child: Center(
       child: Icon(Icons.park_outlined, size: 56, color: Colors.white),
     ),
@@ -225,7 +201,6 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
   @override
   Widget build(BuildContext context) {
     final space = widget.space;
-    final hasRating = space.quietRatingCount > 0 && space.quietScoreAvg != null;
     final address = space.address?.trim();
     final photoUrl = space.photoUrl?.trim();
     final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
@@ -253,19 +228,27 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
                           height: 220,
                           borderRadius: BorderRadius.all(Radius.circular(20)),
                         ),
-                        errorWidget: (_, _, _) => _heroFallback(),
+                        errorWidget: (_, _, _) => _heroFallback(context),
                       ),
                     )
-                  : _heroFallback(),
+                  : _heroFallback(context),
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        _ScoreCard(
-          score: hasRating ? space.quietScoreAvg! : null,
-          ratingCount: space.quietRatingCount,
+        const SizedBox(height: 6),
+        _ActionsRow(
+          space: space,
+          social: _social,
+          liking: _liking,
+          socialFailed: _socialFailed,
+          onLike: _toggleLike,
+          onShare: _share,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
+        PlaceReviewsSection(key: _reviewsKey, space: space),
+        const SizedBox(height: 22),
+        _CheckInButton(checking: _checkingLocation, onPressed: _startCheckIn),
+        const SizedBox(height: 22),
         _InfoCard(
           category: space.categoryLabel,
           address: address == null || address.isEmpty ? null : address,
@@ -273,50 +256,119 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
           latitude: space.lat,
           longitude: space.lng,
         ),
-        const SizedBox(height: 22),
-        SizedBox(
-          height: 48,
-          child: FilledButton.icon(
-            onPressed: _checkingLocation ? null : _startCheckIn,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.mintGreen,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: _checkingLocation
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.spa_outlined),
-            label: Text(
-              _checkingLocation
-                  ? 'Checking your location...'
-                  : 'Check in and rate this sanctuary',
+      ],
+    );
+  }
+}
+
+/// "★ 4.5 · 12 reviews · Quiet" with the heart and share buttons.
+class _ActionsRow extends StatelessWidget {
+  const _ActionsRow({
+    required this.space,
+    required this.social,
+    required this.liking,
+    required this.socialFailed,
+    required this.onLike,
+    required this.onShare,
+  });
+
+  final GreenSpace space;
+  final PlaceSocial social;
+  final bool liking;
+  final bool socialFailed;
+  final VoidCallback onLike;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final quiet = space.quietScoreAvg;
+    return Row(
+      children: [
+        Icon(
+          Icons.star_rounded,
+          size: 18,
+          color: space.ratingAvg == null
+              ? eco.cardBorder
+              : AppColors.amberRating,
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            [
+              reviewSummaryLabel(space.ratingAvg, space.reviewCount),
+              if (quiet != null) quietLabelFor(quiet),
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: eco.textPrimary,
             ),
           ),
         ),
-        const SizedBox(height: 24),
-        _CommunitySection(
-          comments: _comments,
-          count: _social.commentCount,
-          loading: _commentsLoading,
-          failed: _commentsFailed,
-          socialFailed: _socialFailed,
-          onRetry: _loadComments,
-          onLike: _toggleLike,
-          onComments: _openComments,
-          likedByMe: _social.likedByMe,
-          likeCount: _social.likeCount,
-          liking: _liking,
+        Tooltip(
+          message: socialFailed
+              ? 'Showing saved likes'
+              : social.likedByMe
+              ? 'Unlike place'
+              : 'Like place',
+          child: TextButton.icon(
+            onPressed: liking ? null : onLike,
+            icon: Icon(
+              social.likedByMe ? Icons.favorite : Icons.favorite_border,
+              color: Colors.red,
+              size: 22,
+            ),
+            label: Text('${social.likeCount}'),
+            style: TextButton.styleFrom(
+              foregroundColor: eco.textPrimary,
+              minimumSize: const Size(48, 44),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Share place',
+          onPressed: onShare,
+          icon: Icon(Icons.share_outlined, color: eco.greenInk, size: 21),
         ),
       ],
+    );
+  }
+}
+
+class _CheckInButton extends StatelessWidget {
+  const _CheckInButton({required this.checking, required this.onPressed});
+
+  final bool checking;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 48,
+      child: FilledButton.icon(
+        onPressed: checking ? null : onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.mintGreen,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        icon: checking
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Icon(Icons.spa_outlined),
+        label: Text(
+          checking ? 'Checking your location...' : 'Check in to review',
+        ),
+      ),
     );
   }
 }
@@ -380,7 +432,7 @@ class _LocationHero extends StatelessWidget {
                 children: [
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppColors.mintLight,
+                      color: context.eco.mintLight,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Padding(
@@ -424,53 +476,6 @@ class _LocationHero extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ScoreCard extends StatelessWidget {
-  const _ScoreCard({required this.score, required this.ratingCount});
-
-  final double? score;
-  final int ratingCount;
-
-  @override
-  Widget build(BuildContext context) {
-    return _DetailCard(
-      child: Row(
-        children: [
-          const Icon(Icons.spa_outlined, color: AppColors.primaryGreen),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Quiet & Tranquility Score',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                score?.toStringAsFixed(1) ?? '—',
-                style: const TextStyle(
-                  color: AppColors.primaryGreen,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 24,
-                ),
-              ),
-              Text(
-                ratingCount == 0
-                    ? 'Not rated yet'
-                    : '$ratingCount ${ratingCount == 1 ? 'rating' : 'ratings'}',
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -528,154 +533,6 @@ class _InfoCard extends StatelessWidget {
   }
 }
 
-class _CommunitySection extends StatelessWidget {
-  const _CommunitySection({
-    required this.comments,
-    required this.count,
-    required this.loading,
-    required this.failed,
-    required this.socialFailed,
-    required this.onRetry,
-    required this.onLike,
-    required this.onComments,
-    required this.likedByMe,
-    required this.likeCount,
-    required this.liking,
-  });
-
-  final List<PlaceComment> comments;
-  final int count;
-  final bool loading;
-  final bool failed;
-  final bool socialFailed;
-  final VoidCallback onRetry;
-  final VoidCallback onLike;
-  final VoidCallback onComments;
-  final bool likedByMe;
-  final int likeCount;
-  final bool liking;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(child: _SectionTitle('Community Logs')),
-            TextButton(onPressed: onComments, child: const Text('View all')),
-          ],
-        ),
-        if (socialFailed)
-          const Text(
-            'Showing saved counts. Connect to refresh.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-          ),
-        _DetailCard(
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: likedByMe ? 'Unlike place' : 'Like place',
-                onPressed: liking ? null : onLike,
-                icon: Icon(
-                  likedByMe ? Icons.favorite : Icons.favorite_border,
-                  color: Colors.red,
-                ),
-              ),
-              Text('$likeCount likes'),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: onComments,
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: Text('$count comments'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: CommentsSkeleton(),
-          )
-        else if (failed)
-          _DetailCard(
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Community comments could not be loaded.',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                ),
-                TextButton(onPressed: onRetry, child: const Text('Retry')),
-              ],
-            ),
-          )
-        else if (comments.isEmpty)
-          _DetailCard(
-            child: Text(
-              count == 0
-                  ? 'No community logs yet. Be the first to share a comment.'
-                  : 'There are $count comments. Connect to view them.',
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-          )
-        else
-          for (final comment in comments)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _CommentCard(comment: comment),
-            ),
-      ],
-    );
-  }
-}
-
-class _CommentCard extends StatelessWidget {
-  const _CommentCard({required this.comment});
-
-  final PlaceComment comment;
-
-  @override
-  Widget build(BuildContext context) {
-    return _DetailCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              UserAvatar(
-                name: comment.authorName,
-                url: comment.authorAvatar,
-                radius: 16,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  comment.authorName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              Text(
-                timeAgo(comment.createdAt),
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(comment.body, style: const TextStyle(height: 1.4)),
-        ],
-      ),
-    );
-  }
-}
-
 class _DetailCard extends StatelessWidget {
   const _DetailCard({required this.child});
 
@@ -687,9 +544,9 @@ class _DetailCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.eco.cardBorder),
         boxShadow: [
           BoxShadow(
             color: AppColors.forestDark.withValues(alpha: 0.05),
@@ -712,8 +569,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: const TextStyle(
-        color: AppColors.forestDark,
+      style: TextStyle(
+        color: context.eco.greenInk,
         fontSize: 16,
         fontWeight: FontWeight.w800,
       ),
@@ -745,8 +602,8 @@ class _InfoLine extends StatelessWidget {
             width: 82,
             child: Text(
               label,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
+              style: TextStyle(
+                color: context.eco.textSecondary,
                 fontSize: 12,
               ),
             ),

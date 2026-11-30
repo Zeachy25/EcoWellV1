@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
+import '../../../core/theme/status_bar.dart';
 import '../../../core/utils/format.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
@@ -89,26 +90,29 @@ class _MyDayViewerState extends ConsumerState<MyDayViewer> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: PageView.builder(
-        controller: _pager,
-        itemCount: widget.stories.length,
-        onPageChanged: (i) => setState(() => _current = i),
-        itemBuilder: (_, i) {
-          final story = widget.stories[i];
-          return _StoryPage(
-            key: ValueKey(story.userId),
-            story: story,
-            active: i == _current,
-            isMine: story.userId == _repo.currentUserId,
-            onSeen: _seen,
-            onDelete: _delete,
-            onNextStory: _nextStory,
-            onPrevStory: _prevStory,
-            onClose: _close,
-          );
-        },
+    return StatusBarStyle(
+      darkBackground: true,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: PageView.builder(
+          controller: _pager,
+          itemCount: widget.stories.length,
+          onPageChanged: (i) => setState(() => _current = i),
+          itemBuilder: (_, i) {
+            final story = widget.stories[i];
+            return _StoryPage(
+              key: ValueKey(story.userId),
+              story: story,
+              active: i == _current,
+              isMine: story.userId == _repo.currentUserId,
+              onSeen: _seen,
+              onDelete: _delete,
+              onNextStory: _nextStory,
+              onPrevStory: _prevStory,
+              onClose: _close,
+            );
+          },
+        ),
       ),
     );
   }

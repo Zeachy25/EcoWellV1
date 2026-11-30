@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/eco_colors.dart';
 
 /// Thin strip shown under the app bar while the phone has no connection.
 /// The app keeps working from its saved content; this only sets the
@@ -11,7 +12,7 @@ class OfflineStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.orangeLight,
+      color: context.eco.orangeLight,
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -26,7 +27,7 @@ class OfflineStrip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: context.eco.textPrimary,
                   ),
                 ),
               ),

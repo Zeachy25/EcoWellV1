@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_shadows.dart';
+import '../../../core/theme/eco_colors.dart';
 
 /// The white, softly shadowed card used across the dashboard.
 /// The child supplies its own padding.
@@ -20,9 +19,9 @@ class DashboardCard extends StatelessWidget {
     return Container(
       margin: margin,
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.eco.surface,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: AppShadows.card,
+        boxShadow: context.eco.cardShadow,
       ),
       child: child,
     );

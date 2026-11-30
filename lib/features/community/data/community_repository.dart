@@ -227,9 +227,79 @@ class CommunityRepository {
     await _client.from('post_comments').delete().eq('id', commentId);
   }
 
-  // ---- place likes and comments ---------------------------------------------
+  /// Everyone who liked [postId], newest first, one page at a time: pass
+  /// the `likedAt` of the last person shown as [before] for the next page.
+  Future<List<PostLiker>> fetchPostLikers(
+    String postId, {
+    DateTime? before,
+    int limit = 30,
+  }) async {
+    final res = await _client.rpc(
+      'get_post_likers',
+      params: {
+        'p_post_id': postId,
+        'p_limit': limit,
+        'p_before': before?.toUtc().toIso8601String(),
+      },
+    );
+    return [
+      for (final r in (res as List<dynamic>))
+        PostLiker.fromJson(Map<String, dynamic>.from(r as Map)),
+    ];
+  }
 
-  /// Like / comment counts per place (keyed by place id). One RPC call for
+  /// Heart on a comment (needs `supabase/explore.sql`).
+  Future<void> setCommentLike(String commentId, bool like) async {
+    if (like) {
+      await _client
+          .from('post_comment_likes')
+          .upsert(
+            {'comment_id': commentId, 'user_id': currentUserId},
+            onConflict: 'comment_id,user_id',
+            ignoreDuplicates: true,
+          );
+    } else {
+      await _client
+          .from('post_comment_likes')
+          .delete()
+          .eq('comment_id', commentId)
+          .eq('user_id', currentUserId);
+    }
+  }
+
+  // ---- trending green spaces ----------------------------------------------------
+
+  /// Green spaces with the most completed visits this week, for the row on
+  /// Explore. Kept on the phone so the row still shows offline.
+  Future<List<TrendingPlace>> fetchTrendingPlaces({
+    int days = 7,
+    int limit = 10,
+  }) async {
+    try {
+      final res = await _client
+          .rpc(
+            'get_trending_places',
+            params: {'p_days': days, 'p_limit': limit},
+          )
+          .timeout(const Duration(seconds: 8));
+      await _cache.write(CacheKeys.trendingPlaces, res);
+      return _parseTrending(res);
+    } catch (e) {
+      logDebug('Trending places failed, trying cache: $e');
+      final cached = await _cache.read(CacheKeys.trendingPlaces);
+      if (cached is List) return _parseTrending(cached);
+      rethrow;
+    }
+  }
+
+  List<TrendingPlace> _parseTrending(Object? rows) => [
+    for (final r in (rows as List<dynamic>? ?? const []))
+      if (r is Map) ?TrendingPlace.fromJson(Map<String, dynamic>.from(r)),
+  ];
+
+  // ---- place likes --------------------------------------------------------------
+
+  /// Like counts per place (keyed by place id). One RPC call for
   /// the whole Home list. The latest successful response is cached per user
   /// so Home can show its last-known counts offline.
   Future<Map<String, PlaceSocial>> fetchPlaceSocial() async {
@@ -269,7 +339,6 @@ class CommunityRepository {
         id: PlaceSocial(
           placeId: id,
           likeCount: counts[id]?.likeCount ?? user[id]?.likeCount ?? 0,
-          commentCount: counts[id]?.commentCount ?? user[id]?.commentCount ?? 0,
           likedByMe: user[id]?.likedByMe ?? false,
         ),
     };
@@ -310,57 +379,6 @@ class CommunityRepository {
           .eq('place_id', placeId)
           .eq('user_id', currentUserId);
     }
-  }
-
-  Future<List<PlaceComment>> fetchPlaceComments(String placeId) async {
-    final res = await _client
-        .from('place_comments')
-        .select('id, user_id, body, created_at')
-        .eq('place_id', placeId)
-        .order('created_at', ascending: true);
-    final rows = [
-      for (final row in (res as List<dynamic>))
-        Map<String, dynamic>.from(row as Map),
-    ];
-    if (rows.isEmpty) return const [];
-
-    final userIds = rows
-        .map((row) => row['user_id'] as String?)
-        .whereType<String>()
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-    final authors = <String, Map<String, dynamic>>{};
-    if (userIds.isNotEmpty) {
-      final profiles = await _client
-          .from('public_profiles')
-          .select('id, full_name, avatar_url')
-          .inFilter('id', userIds);
-      for (final profile in (profiles as List<dynamic>)) {
-        final author = Map<String, dynamic>.from(profile as Map);
-        authors[author['id'] as String] = {
-          'full_name': author['full_name'],
-          'avatar_url': author['avatar_url'],
-        };
-      }
-    }
-
-    return [
-      for (final row in rows)
-        PlaceComment.fromJson({...row, 'author': authors[row['user_id']]}),
-    ];
-  }
-
-  Future<void> addPlaceComment(String placeId, String body) async {
-    await _client.from('place_comments').insert({
-      'place_id': placeId,
-      'user_id': currentUserId,
-      'body': body.trim(),
-    });
-  }
-
-  Future<void> deletePlaceComment(String commentId) async {
-    await _client.from('place_comments').delete().eq('id', commentId);
   }
 
   // ---- My Day ------------------------------------------------------------------

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/logger.dart';
+import '../../../core/offline/connectivity_service.dart';
 import '../../../core/offline/json_cache.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../ai/data/ai_consent_repository.dart';
@@ -12,22 +13,25 @@ import '../../ai/data/ai_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../home/data/profile_providers.dart';
+import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../reminders/data/reminder_scheduler.dart';
+import '../../reviews/data/review_repository.dart';
+import '../../reviews/domain/place_review.dart';
+import '../../reviews/presentation/place_review_form.dart';
 import '../../weather/data/weather_providers.dart';
 import '../data/offline_visit_store.dart';
 import '../data/visit_providers.dart';
 import '../data/visit_repository.dart';
 import '../domain/visit_models.dart';
 import 'pss_questionnaire.dart';
-import 'quiet_rating_step.dart';
 import 'streak_popup.dart';
 import 'visit_result_view.dart';
 
-enum _Step { loading, pre, active, post, rating, result, error }
+enum _Step { loading, pre, active, post, review, result, error }
 
 /// One screen that walks through a whole visit:
-/// before questions -> at the place -> after questions -> Quiet rating -> result.
+/// before questions -> at the place -> after questions -> review -> result.
 class VisitFlowScreen extends ConsumerStatefulWidget {
   const VisitFlowScreen({super.key, required this.space});
 
@@ -41,6 +45,11 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   _Step _step = _Step.loading;
   ActiveVisit? _visit;
   List<int>? _postAnswers;
+
+  /// The person's earlier review of this place (one per person), loaded when
+  /// the review step opens so it starts filled in.
+  PlaceReview? _existingReview;
+  bool _reviewLoading = false;
   VisitResult? _result;
   bool _busy = false;
   bool _pendingSync = false;
@@ -121,7 +130,27 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   void _submitPost(List<int> answers) {
     setState(() {
       _postAnswers = answers;
-      _step = _Step.rating;
+      _step = _Step.review;
+      _reviewLoading = true;
+    });
+    unawaited(_loadExistingReview());
+  }
+
+  Future<void> _loadExistingReview() async {
+    PlaceReview? existing;
+    if (ref.read(isOnlineProvider)) {
+      try {
+        existing = await ref
+            .read(reviewRepositoryProvider)
+            .fetchMyReview(widget.space.id);
+      } catch (e) {
+        logDebug('Could not load the earlier review: $e');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _existingReview = existing;
+      _reviewLoading = false;
     });
   }
 
@@ -132,7 +161,10 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     return streak is num ? streak.toInt() : 0;
   }
 
-  Future<void> _submitRating(int rating) async {
+  /// Closes the visit with its quiet level and, when the person posted or
+  /// updated their review, saves it (queued when the visit is still offline).
+  /// "Keep old" passes no [review] and reuses the old quiet level.
+  Future<void> _finish(int quietLevel, {ReviewInput? review}) async {
     setState(() => _busy = true);
     // Read these now: after an await the screen may already be gone, and the
     // visit still has to be closed everywhere even then.
@@ -140,14 +172,30 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     final store = ref.read(offlineVisitStoreProvider);
     final geofence = ref.read(geofenceServiceProvider);
     final reminders = ref.read(reminderSchedulerProvider);
+    final reviews = ref.read(reviewRepositoryProvider);
+    final placeId = widget.space.id;
     final visitId = _visit!.id;
     try {
       final prevStreak = await _previousStreak();
-      final r = await _repo.finishVisit(visitId, _postAnswers!, rating);
+      // A visit started offline has a phone-only id, never a server one.
+      final startedOffline = await store.find(visitId) != null;
+      final r = await _repo.finishVisit(visitId, _postAnswers!, quietLevel);
       _timer?.cancel();
       // Still on the phone? Then the result is local and the queue will
       // upload the visit when the connection returns.
       final pending = await store.find(visitId) != null;
+      if (review != null) {
+        unawaited(
+          _saveReview(
+            reviews,
+            container,
+            placeId,
+            review,
+            visitId: startedOffline ? null : visitId,
+            queueOnly: pending,
+          ),
+        );
+      }
       container.invalidate(profileProvider); // refresh the streak on Home
       container.invalidate(dashboardProvider);
       geofence.onVisitClosed();
@@ -161,7 +209,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
         _step = _Step.result;
       });
       // Only for a visit the server has (the note is saved with it).
-      if (!pending) unawaited(_loadAiSummary(r, visitId, rating));
+      if (!pending) unawaited(_loadAiSummary(r, visitId, quietLevel));
       // Celebrate only when the server confirmed a higher streak.
       if (!pending && r.streakCount > prevStreak && mounted) {
         await showStreakPopup(context, r.streakCount);
@@ -171,6 +219,33 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       _message('Could not save your visit. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Saves the review, or keeps it on the phone when the visit is not on the
+  /// server yet (or saving fails); the shell sends it after the next sync.
+  static Future<void> _saveReview(
+    ReviewRepository reviews,
+    ProviderContainer container,
+    String placeId,
+    ReviewInput review, {
+    required bool queueOnly,
+    String? visitId,
+  }) async {
+    try {
+      if (queueOnly) {
+        await reviews.queue(placeId, review);
+        return;
+      }
+      await reviews.save(placeId, review, visitId: visitId);
+      container.invalidate(greenSpacesProvider); // new stars and counts
+    } catch (e) {
+      logDebug('Review not saved yet, keeping it on the phone: $e');
+      try {
+        await reviews.queue(placeId, review);
+      } catch (e) {
+        logDebug('Could not queue the review: $e');
+      }
     }
   }
 
@@ -308,11 +383,20 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
           onSubmit: _submitPost,
         );
 
-      case _Step.rating:
-        return QuietRatingStep(
+      case _Step.review:
+        if (_reviewLoading) {
+          return const Center(child: AppProgressIndicator.section());
+        }
+        final existing = _existingReview;
+        return PlaceReviewForm(
           placeName: widget.space.name,
+          existing: existing,
+          eyebrow: 'VISIT COMPLETE · ${_elapsed.inMinutes} MIN',
           busy: _busy,
-          onSubmit: _submitRating,
+          onSubmit: (input) => _finish(input.quietLevel, review: input),
+          onKeepOld: existing == null
+              ? null
+              : () => _finish(existing.quietLevel),
         );
 
       case _Step.result:

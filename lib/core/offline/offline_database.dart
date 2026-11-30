@@ -21,7 +21,7 @@ class OfflineDatabase {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'ecowell.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE cache_entries (
@@ -46,10 +46,14 @@ class OfflineDatabase {
           )
         ''');
         await db.execute(_offlineRunsSql);
+        await _addRunDetailColumns(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
           await db.execute(_offlineRunsSql);
+        }
+        if (oldVersion < 3) {
+          await _addRunDetailColumns(db);
         }
       },
     );
@@ -69,6 +73,19 @@ class OfflineDatabase {
             updated_at INTEGER NOT NULL
           )
         ''';
+
+  /// Version 3: the Quick Run save screen (title, description, how it
+  /// felt, private notes). Description and notes are stored encrypted.
+  static Future<void> _addRunDetailColumns(Database db) async {
+    for (final column in const [
+      'title TEXT',
+      'description TEXT',
+      'feeling INTEGER',
+      'private_notes TEXT',
+    ]) {
+      await db.execute('ALTER TABLE offline_runs ADD COLUMN $column');
+    }
+  }
 
   /// Removes everything. Called when a different concern needs a clean slate
   /// (for example personal cache entries when the user logs out).

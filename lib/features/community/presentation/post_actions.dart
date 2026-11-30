@@ -4,8 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/logger.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
-import 'comments_sheet.dart';
 import 'post_card.dart';
+import 'post_discussion_screen.dart';
+import 'post_likers_sheet.dart';
 import 'share_sheet.dart';
 
 /// The like / comments / share / delete / report actions of a [PostCard],
@@ -64,16 +65,30 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     }
   }
 
+  /// Opens the Discussion page. Likes and comment counts changed there
+  /// are copied back onto this screen's post as they happen.
   void openComments(FeedPost post) {
-    showCommentsSheet(
+    openPostDiscussion(
       context,
-      post: post,
-      onCountChanged: (n) {
+      post: postById(post.id) ?? post,
+      onPostChanged: (changed) {
         if (!mounted) return;
         final current = postById(post.id);
-        if (current != null) replacePost(current.copyWith(commentCount: n));
+        if (current == null) return;
+        replacePost(
+          current.copyWith(
+            likeCount: changed.likeCount,
+            likedByMe: changed.likedByMe,
+            commentCount: changed.commentCount,
+          ),
+        );
       },
     );
+  }
+
+  /// "Liked by": everyone who liked the post.
+  void openLikers(FeedPost post) {
+    showPostLikersSheet(context, post: postById(post.id) ?? post);
   }
 
   Future<void> sharePost(FeedPost post) async {
