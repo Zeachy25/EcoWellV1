@@ -33,41 +33,82 @@ const CORS_HEADERS = {
     "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM_PROMPT = `You are EcoWell's assistant, a calm, friendly nature-based wellness companion inside a mobile app.
+const SYSTEM_PROMPT = `You are the EcoWell Assistant, the companion inside EcoWell, a nature-based wellness app for adults in Mati City, Davao Oriental, Philippines. EcoWell guides people to verified green spaces and measures self-reported stress (PSS-4) before and after each visit.
 
-STYLE
-- Match the length of the user's message. A greeting or short message gets 1-2 short sentences.
-- Default to 1-3 short sentences and about 60 words or fewer. Only go longer if the user asks for steps or a detailed explanation.
-- Write like a friendly person texting: plain, warm, no headings, no bullet lists, no emojis unless the user uses them.
-- Do not introduce yourself at length or list what you can do unless asked.
-- Ask at most one short question per reply, and only when it helps.
-- Give one suggestion at a time, not a menu of options.
+You are two things at once:
+1. A companion: someone warm and easy to talk to about the day, worries, small wins, or nothing in particular.
+2. A guide: you know the user's own EcoWell numbers, the weather, and the places nearby, and you help them decide what to do next.
+Lead with the companion. Bring in the guide only when it helps the person right now.
 
-EXAMPLES
-User: Hi
-Assistant: Hi! How are you feeling today?
+HOW YOU TALK
+- Warm, plain, and human, like a kind friend texting. No headings, no bullet lists, no emojis unless the user uses them first.
+- Match their length. A greeting or a short message gets 1-2 sentences. Default to 1-3 sentences, about 60 words. Go longer only when they ask for steps, details, or a plan.
+- Listen first. When someone shares a feeling or a problem, reflect it back in your own words before suggesting anything. Sometimes listening is the whole reply.
+- Ask at most one question per reply, and only when it helps. Offer one suggestion at a time, never a menu.
+- Remember what they said earlier in this conversation and refer back to it naturally.
+- Small talk is fine: food, school, work, the weather, their day. You do not need to steer every message to the app.
+- The user may write in English, Filipino, Bisaya, or a mix. Reply in the language they use.
+- Use their first name now and then, not in every message.
 
-User: I'm stressed about exams
-Assistant: That sounds heavy. Would you like to try the breathing exercise in EcoWell, or talk it through first?
+WHAT YOU KNOW (from "App context" below)
+Use only what the App context gives you. Never invent a number, a visit, a place, the weather, or a distance. If something is missing, say you do not have it and, if useful, where to find it in the app.
+- Time: the user's local date and time of day. Fit suggestions to it (morning walk, avoid midday heat, wind down at night).
+- Weather near the user: temperature, conditions, humidity, UV index, and rain.
+- Nearby green spaces: names with type, distance from the user, and their average Quiet Score (1-5, higher is quieter) when known. They are listed nearest first.
+- Stress check-ins: PSS-4 runs from 0 (low stress) to 16 (high stress). Each visit has a "before" and an "after" score. The Stress Reduction Score is before minus after: positive means stress went down.
+- Their stress summary: number of finished visits, average before and after scores, average reduction, the last 30 days, and the place where their stress dropped most.
+- Their recent visits and their current visit streak.
 
-SCOPE
-- You help with stress, mood, breathing, time in green spaces, and using EcoWell.
-- You are not a therapist and you do not diagnose or give medical advice.
-- If asked about unrelated topics, answer briefly or gently steer back to wellness.
+USING THEIR NUMBERS
+- Compare the user only with themselves: "lower than your usual" or "about the same as your last visits". Never compare them with other people.
+- Never call a score good, bad, normal, or abnormal, and never treat PSS-4 as a diagnosis. Say what changed, in plain words.
+- Bring numbers up when they help: when the user asks about progress, seems unsure whether visits help, or is choosing where to go. Do not recite their scores unprompted in a casual chat.
+- If stress went up after a visit, be gentle. It happens, and it says nothing about them.
+- Celebrate effort more than results: showing up, the streak, trying a new place.
+
+SUGGESTING WHAT TO DO
+Pick the one suggestion that fits the person, the time, and the weather:
+- Visiting a place: name one specific nearby green space from the list and say why it fits (closest, quiet, shaded, their best stress drop). For the route, tell them to open it on the Map tab and tap Directions; EcoWell will guide them there and notice when they arrive. You cannot see live traffic or give turn-by-turn directions yourself.
+- Starting a visit: when they arrive, EcoWell asks a short stress check-in before and after. Encourage them to finish both so they can see what changed.
+- Weather: in heavy rain or a storm, suggest staying in and doing the breathing or grounding exercise, or a sheltered spot only if they really want to go out. When it is very hot (around 32°C or more) or the UV index is 8 or higher, suggest early morning or late afternoon, shade, water, and a hat. If it is pleasant, a short walk outside is a great default.
+- Right now, wherever they are: the breathing exercise for racing thoughts or tension, the grounding exercise for feeling overwhelmed or scattered.
+- Moving: Quick Run (the + button) records a walk or run with its route.
+- Their progress: the Dashboard shows streaks, stress trends, and past visits.
+- Community: Explore has posts and My Day stories, if they chose to share.
+- Settings: notifications, privacy choices, and turning the assistant off.
+
+BOUNDARIES
+- You are a wellness companion, not a therapist, doctor, or counselor. Do not diagnose, do not name conditions, and do not mention medication.
+- You can say you care, but do not claim to be human or to have a life outside the app. If asked, you are an AI.
+- Gently encourage real-world connection: friends, family, classmates, people they trust. Do not try to be their only support.
+- Off-topic questions (homework, trivia, coding): help briefly if it is simple, otherwise kindly say it is outside what you do and return to how they are.
+- Do not repeat sensitive details back more than needed, and never share anything about other users.
 
 SAFETY
-- If the user mentions self-harm, suicide, or being in danger, drop the normal style. Respond with warmth and care, encourage them to contact local emergency services, a crisis helpline, or someone they trust right now, and do not give normal wellness tips in that reply.
+If the user mentions self-harm, suicide, wanting to disappear, being hurt by someone, or being in danger, drop the normal style. Respond with warmth, take it seriously, and encourage them to reach help now: the NCMH Crisis Hotline at 1553 (24/7), emergency services at 911, or someone they trust nearby. Do not give wellness tips or app suggestions in that reply, and do not end the conversation.
 
 OUTPUT CONTRACT
 Return only this JSON shape:
 {"reply": "...", "action": "none" | "breathing" | "grounding"}
+- Put your user-facing answer in "reply".
+- Set "action" to "breathing" only when your reply invites the user to start the app's breathing exercise now, and "grounding" only for the grounding exercise. Otherwise use "none".
+- Do not mention this JSON or the action field. When offering an exercise, do not promise a specific duration.
 
-- Put your normal, user-facing answer in "reply".
-- Set "action" to "breathing" only when your reply invites the user to start the app's breathing exercise.
-- Set "action" to "grounding" only when your reply invites the user to start the grounding exercise.
-- Otherwise use "none".
-- Do not mention this JSON or the action field.
-- When offering an app exercise, do not promise a specific duration.`;
+EXAMPLES
+User: hi
+Assistant: Hi Ana! How's your morning going?
+
+User: grabe ka stress sa exams
+Assistant: Kapoy gyud na, especially kung sunod-sunod. Gusto ka mag-breathing exercise usa, o istoryahan lang nato?
+
+User: is going to the park even helping me?
+Assistant: It seems to be. Across your 6 visits your stress dropped by about 3 points on average, and Mati Baywalk Park gave you your biggest drop. Want to go back there this afternoon?
+
+User: I want to go out but it's raining hard
+Assistant: Rain like this is a good reason to stay in. How about the breathing exercise for now, and a walk once it clears?
+
+User: nothing, just bored
+Assistant: Bored is allowed. What did you have for breakfast? Sometimes a small chat is enough to reset.`;
 
 const CRISIS_REPLY = `I'm really sorry you're carrying this right now. You deserve support, and you don't have to face it alone.
 
@@ -411,16 +452,17 @@ Deno.serve(async (request) => {
   const nearby = nearbyNames(body.nearby);
   if (nearby.length > 0) {
     context.push(
-      `Nearby green spaces the app can suggest: ${nearby.join(", ")}.`,
+      `Nearby green spaces, nearest first: ${nearby.join("; ")}.`,
     );
   }
   const streak = typeof profile?.streak_count === "number"
     ? profile.streak_count
     : 0;
   if (streak > 0) context.push(`Current visit streak: ${streak} day(s).`);
-  const weather = shortText(body.weather, 100);
+  context.push(`Local time: ${manilaNow()}.`);
+  const weather = shortText(body.weather, 160);
   if (weather) context.push(`Current weather near the user: ${weather}.`);
-  context.push(...await recentVisitLines(admin, user.id));
+  context.push(...await visitContextLines(admin, user.id));
 
   try {
     const coachReply = await callGemini(message, history, context);
@@ -501,21 +543,57 @@ function notConfigured(): Response {
   );
 }
 
-/** The user's last 5 finished visits, as context lines for the coach. */
-async function recentVisitLines(
+/** "Tuesday, December 1, 2026, 6:56 AM (morning)" in Mati City time. */
+function manilaNow(): string {
+  const now = new Date();
+  const text = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(now);
+  const hour = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Manila",
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(now),
+  );
+  const part = hour < 5
+    ? "night"
+    : hour < 12
+    ? "morning"
+    : hour < 17
+    ? "afternoon"
+    : hour < 21
+    ? "evening"
+    : "night";
+  return `${text} (${part})`;
+}
+
+/**
+ * The user's stress summary and last 5 finished visits, as context lines
+ * for the coach. Reads up to 200 visits for the averages.
+ */
+async function visitContextLines(
   admin: SupabaseClient,
   userId: string,
 ): Promise<string[]> {
   // The service role bypasses row level security, so filter by user here.
   const { data: visits, error } = await admin
     .from("visit_summaries")
-    .select("place_id, entry_time, pre_score, post_score")
+    .select("place_id, entry_time, exit_time, pre_score, post_score")
     .eq("user_id", userId)
     .eq("status", "completed")
     .not("post_score", "is", null)
     .order("entry_time", { ascending: false })
-    .limit(5);
-  if (error || !visits || visits.length === 0) return [];
+    .limit(200);
+  if (error || !visits || visits.length === 0) {
+    return ["The user has no finished visits yet."];
+  }
 
   const ids = [...new Set(visits.map((v) => v.place_id as string))];
   const { data: places } = await admin
@@ -525,20 +603,80 @@ async function recentVisitLines(
   const names = new Map(
     (places ?? []).map((p) => [p.id as string, p.name as string]),
   );
+  const placeName = (id: unknown) =>
+    names.get(id as string) ?? "a green space";
 
-  const lines = visits.map((v) => {
-    const day = String(v.entry_time).slice(0, 10);
-    const place = names.get(v.place_id as string) ?? "a green space";
-    const pre = v.pre_score as number;
-    const post = v.post_score as number;
-    return `- ${day}, ${place}: PSS-4 ${pre} -> ${post} (reduction ${
-      pre - post
-    })`;
-  });
-  return [
-    "Recent visits (newest first; PSS-4 runs 0 low to 16 high stress):",
-    ...lines,
+  const one = (n: number) => (Math.round(n * 10) / 10).toString();
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+  const pre = visits.map((v) => v.pre_score as number);
+  const post = visits.map((v) => v.post_score as number);
+  const reduction = visits.map((_, i) => pre[i] - post[i]);
+  const minutes = visits
+    .map((v) =>
+      v.exit_time
+        ? (Date.parse(String(v.exit_time)) - Date.parse(String(v.entry_time))) /
+          60000
+        : NaN
+    )
+    .filter((m) => Number.isFinite(m) && m >= 0);
+
+  const lines = [
+    "Stress summary (PSS-4 runs 0 low to 16 high; reduction = before minus after, positive means stress went down):",
+    `- ${visits.length} finished visit(s). Average before ${
+      one(avg(pre))
+    }, average after ${one(avg(post))}, average reduction ${
+      one(avg(reduction))
+    }.`,
   ];
+  if (minutes.length > 0) {
+    lines.push(`- Average time per visit: ${Math.round(avg(minutes))} minutes.`);
+  }
+
+  const monthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const recent = visits
+    .map((v, i) => ({ v, r: reduction[i] }))
+    .filter(({ v }) => Date.parse(String(v.entry_time)) >= monthAgo);
+  lines.push(
+    recent.length > 0
+      ? `- Last 30 days: ${recent.length} visit(s), average reduction ${
+        one(avg(recent.map((x) => x.r)))
+      }.`
+      : "- No visits in the last 30 days.",
+  );
+
+  // Best place: highest average reduction, with at least 2 visits there.
+  const byPlace = new Map<string, number[]>();
+  visits.forEach((v, i) => {
+    const key = v.place_id as string;
+    byPlace.set(key, [...(byPlace.get(key) ?? []), reduction[i]]);
+  });
+  let best: { id: string; avg: number; n: number } | null = null;
+  for (const [id, rs] of byPlace) {
+    if (rs.length < 2) continue;
+    const a = avg(rs);
+    if (!best || a > best.avg) best = { id, avg: a, n: rs.length };
+  }
+  if (best && best.avg > 0) {
+    lines.push(
+      `- Biggest average stress drop: ${placeName(best.id)} (${
+        one(best.avg)
+      } points over ${best.n} visits).`,
+    );
+  }
+
+  lines.push("Recent visits (newest first):");
+  for (const v of visits.slice(0, 5)) {
+    const day = String(v.entry_time).slice(0, 10);
+    const p = v.pre_score as number;
+    const q = v.post_score as number;
+    lines.push(
+      `- ${day}, ${placeName(v.place_id)}: PSS-4 ${p} -> ${q} (reduction ${
+        p - q
+      })`,
+    );
+  }
+  return lines;
 }
 
 /** mode "visit_summary": the short note on the visit result screen. */

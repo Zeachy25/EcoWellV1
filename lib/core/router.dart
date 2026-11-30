@@ -18,15 +18,21 @@ import '../features/auth/presentation/reset_code_screen.dart';
 import '../features/auth/presentation/reset_password_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verify_email_screen.dart';
+import '../features/community/domain/post_attachment.dart';
 import '../features/community/presentation/create_post_screen.dart';
 import '../features/community/presentation/post_detail_screen.dart';
 import '../features/community/presentation/user_profile_screen.dart';
+import '../features/dashboard/domain/dashboard_models.dart';
+import '../features/dashboard/presentation/visit_detail_screen.dart';
 import '../features/map/domain/green_space.dart';
 import '../features/map/presentation/location_detail_screen.dart';
 import '../features/navigation/presentation/navigation_screen.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
+import '../features/runs/domain/run_models.dart';
 import '../features/runs/presentation/record_run_screen.dart';
+import '../features/runs/presentation/run_detail_screen.dart';
 import '../features/runs/presentation/run_history_screen.dart';
+import '../features/runs/presentation/run_playback_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/presentation/main_shell.dart';
 import '../features/visit/presentation/visit_flow_screen.dart';
@@ -194,7 +200,15 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
         _ => LocationByIdScreen(placeId: state.pathParameters['id'] ?? ''),
       },
     ),
-    GoRoute(path: '/post/new', builder: (_, _) => const CreatePostScreen()),
+    // `extra` may carry a visit or run to share (the share buttons).
+    GoRoute(
+      path: '/post/new',
+      builder: (_, state) => CreatePostScreen(
+        attachment: state.extra is PostAttachment
+            ? state.extra! as PostAttachment
+            : null,
+      ),
+    ),
     GoRoute(
       path: '/post/:id',
       builder: (_, state) =>
@@ -207,6 +221,29 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
     ),
     GoRoute(path: '/run', builder: (_, _) => const RecordRunScreen()),
     GoRoute(path: '/runs', builder: (_, _) => const RunHistoryScreen()),
+    // The run travels as `extra`; if it is lost (app restored from the
+    // background), fall back to the history list.
+    GoRoute(
+      path: '/runs/detail',
+      builder: (_, state) => switch (state.extra) {
+        final RunRecord run => RunDetailScreen(record: run),
+        _ => const RunHistoryScreen(),
+      },
+    ),
+    GoRoute(
+      path: '/runs/playback',
+      builder: (_, state) => switch (state.extra) {
+        final RunRecord run => RunPlaybackScreen(record: run),
+        _ => const RunHistoryScreen(),
+      },
+    ),
+    GoRoute(
+      path: '/visits/detail',
+      builder: (_, state) => switch (state.extra) {
+        final VisitRecord visit => VisitDetailScreen(visit: visit),
+        _ => const VisitNotFoundScreen(),
+      },
+    ),
     GoRoute(
       path: '/activities/:type',
       builder: (_, state) => ActivityListScreen(

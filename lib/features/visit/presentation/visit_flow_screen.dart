@@ -7,9 +7,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
 import '../../../core/offline/json_cache.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../ai/data/ai_consent_repository.dart';
 import '../../ai/data/ai_repository.dart';
+import '../../community/domain/post_attachment.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../home/data/profile_providers.dart';
@@ -25,13 +27,28 @@ import '../data/visit_providers.dart';
 import '../data/visit_repository.dart';
 import '../domain/visit_models.dart';
 import 'pss_questionnaire.dart';
-import 'streak_popup.dart';
+import 'visit_active_view.dart';
+import 'visit_baseline_view.dart';
+import 'visit_complete_view.dart';
 import 'visit_result_view.dart';
+import 'visit_scene.dart';
 
-enum _Step { loading, pre, active, post, review, result, error }
+enum _Step {
+  loading,
+  pre,
+  baseline,
+  active,
+  post,
+  review,
+  result,
+  complete,
+  error,
+}
 
 /// One screen that walks through a whole visit:
-/// before questions -> at the place -> after questions -> review -> result.
+/// before questions -> starting point -> at the place -> after questions ->
+/// review -> stress result -> visit complete.
+/// Each step slides and fades into the next over the same nature look.
 class VisitFlowScreen extends ConsumerStatefulWidget {
   const VisitFlowScreen({super.key, required this.space});
 
@@ -44,7 +61,14 @@ class VisitFlowScreen extends ConsumerStatefulWidget {
 class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   _Step _step = _Step.loading;
   ActiveVisit? _visit;
+  List<int>? _preAnswers;
   List<int>? _postAnswers;
+
+  /// Whole minutes at the place, kept when the visit is finished.
+  int _visitMinutes = 0;
+
+  /// The server confirmed a higher streak: the completion screen celebrates.
+  bool _streakGrew = false;
 
   /// The person's earlier review of this place (one per person), loaded when
   /// the review step opens so it starts filled in.
@@ -53,6 +77,10 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
   VisitResult? _result;
   bool _busy = false;
   bool _pendingSync = false;
+
+  /// Started offline: the visit's id here is the phone's, not the server's,
+  /// so it cannot be attached to a post.
+  bool _startedOffline = false;
 
   /// The AI coach's note about this visit (10.1), loaded after the result.
   String? _aiSummary;
@@ -117,8 +145,10 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     try {
       await _repo.savePreAssessment(_visit!.id, answers);
       if (!mounted) return;
-      setState(() => _step = _Step.active);
-      _startTimer();
+      setState(() {
+        _preAnswers = answers;
+        _step = _Step.baseline;
+      });
     } catch (e) {
       logDebug('Save pre-assessment error: $e');
       _message('Could not save your answers. Please try again.');
@@ -181,6 +211,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       final startedOffline = await store.find(visitId) != null;
       final r = await _repo.finishVisit(visitId, _postAnswers!, quietLevel);
       _timer?.cancel();
+      _visitMinutes = _elapsed.inMinutes;
       // Still on the phone? Then the result is local and the queue will
       // upload the visit when the connection returns.
       final pending = await store.find(visitId) != null;
@@ -206,14 +237,13 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       setState(() {
         _result = r;
         _pendingSync = pending;
+        _startedOffline = startedOffline;
+        // Celebrate only when the server confirmed a higher streak.
+        _streakGrew = !pending && r.streakCount > prevStreak;
         _step = _Step.result;
       });
       // Only for a visit the server has (the note is saved with it).
       if (!pending) unawaited(_loadAiSummary(r, visitId, quietLevel));
-      // Celebrate only when the server confirmed a higher streak.
-      if (!pending && r.streakCount > prevStreak && mounted) {
-        await showStreakPopup(context, r.streakCount);
-      }
     } catch (e) {
       logDebug('Finish visit error: $e');
       _message('Could not save your visit. Please try again.');
@@ -319,9 +349,35 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final eco = context.eco;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.space.name)),
-      body: SafeArea(child: _buildStep()),
+      backgroundColor: eco.background,
+      // The nature scene runs under the app bar.
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        title: Text(widget.space.name),
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        foregroundColor: eco.greenInk,
+        automaticallyImplyLeading: _step != _Step.complete,
+      ),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 380),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, anim) => FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 0.04),
+              end: Offset.zero,
+            ).animate(anim),
+            child: child,
+          ),
+        ),
+        child: KeyedSubtree(key: ValueKey(_step), child: _buildStep()),
+      ),
     );
   }
 
@@ -361,25 +417,43 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
 
       case _Step.pre:
         return PssQuestionnaire(
+          eyebrow: 'Before your visit',
           title: 'Welcome to ${widget.space.name}',
           intro:
-              'You have arrived. Answer 4 quick questions about how you '
-              'feel right now. There are no right or wrong answers.',
-          submitLabel: 'Start visit',
+              'Answer 4 quick questions about how you feel right now. '
+              'There are no right or wrong answers.',
+          submitLabel: 'Continue',
           busy: _busy,
           onSubmit: _submitPre,
         );
 
+      case _Step.baseline:
+        return VisitBaselineView(
+          placeName: widget.space.name,
+          preAnswers: _preAnswers!,
+          onStart: () {
+            setState(() => _step = _Step.active);
+            _startTimer();
+          },
+        );
+
       case _Step.active:
-        return _buildActive();
+        return VisitActiveView(
+          placeName: widget.space.name,
+          elapsed: _formatElapsed(_elapsed),
+          onEnd: () => setState(() => _step = _Step.post),
+          onCancel: _cancelVisit,
+        );
 
       case _Step.post:
         return PssQuestionnaire(
+          eyebrow: 'After your visit',
           title: 'How do you feel now?',
           intro:
               'Answer the same 4 questions again, based on how you feel '
               'right now.',
           submitLabel: 'Continue',
+          evening: true,
           onSubmit: _submitPost,
         );
 
@@ -388,15 +462,34 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
           return const Center(child: AppProgressIndicator.section());
         }
         final existing = _existingReview;
-        return PlaceReviewForm(
-          placeName: widget.space.name,
-          existing: existing,
-          eyebrow: 'VISIT COMPLETE · ${_elapsed.inMinutes} MIN',
-          busy: _busy,
-          onSubmit: (input) => _finish(input.quietLevel, review: input),
-          onKeepOld: existing == null
-              ? null
-              : () => _finish(existing.quietLevel),
+        final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
+        return Stack(
+          children: [
+            NatureScene(height: top + 110, evening: true),
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, top + 16, 12, 0),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
+                child: ColoredBox(
+                  color: context.eco.surface,
+                  child: PlaceReviewForm(
+                    placeName: widget.space.name,
+                    existing: existing,
+                    eyebrow:
+                        'VISIT COMPLETE · ${_elapsed.inMinutes} MIN',
+                    busy: _busy,
+                    onSubmit: (input) =>
+                        _finish(input.quietLevel, review: input),
+                    onKeepOld: existing == null
+                        ? null
+                        : () => _finish(existing.quietLevel),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
 
       case _Step.result:
@@ -405,88 +498,30 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
           pendingSync: _pendingSync,
           aiSummary: _aiSummary,
           aiSummaryLoading: _aiSummaryLoading,
+          onContinue: () => setState(() => _step = _Step.complete),
+        );
+
+      case _Step.complete:
+        return VisitCompleteView(
+          result: _result!,
+          minutes: _visitMinutes,
+          streakGrew: _streakGrew,
           onDone: () => context.pop(),
+          // Only a visit the server has, under this id, can be posted.
+          onShare: _pendingSync || _startedOffline
+              ? null
+              : () => context.pushReplacement(
+                  '/post/new',
+                  extra: VisitAttachment(
+                    visitId: _visit!.id,
+                    placeId: widget.space.id,
+                    place: widget.space,
+                    entryTime: _visit!.entryTime,
+                    minutes: _visitMinutes,
+                    reduction: _result!.stressReductionScore,
+                  ),
+                ),
         );
     }
-  }
-
-  Widget _buildActive() {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Icon(Icons.park, size: 64, color: scheme.primary),
-          const SizedBox(height: 12),
-          Text(
-            'You are at ${widget.space.name}',
-            textAlign: TextAlign.center,
-            style: textTheme.titleLarge,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            _formatElapsed(_elapsed),
-            style: textTheme.displayMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const Text('time spent here'),
-          const SizedBox(height: 24),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'While you are here',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('\u2022 Take a few slow, deep breaths.'),
-                  const Text(
-                    '\u2022 Notice 5 things you can see and 4 you can hear.',
-                  ),
-                  const Text('\u2022 Put your phone away for a few minutes.'),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => context.push('/activities/breathing'),
-                  icon: const Icon(Icons.air),
-                  label: const Text('Breathing'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => context.push('/activities/grounding'),
-                  icon: const Icon(Icons.spa),
-                  label: const Text('Grounding'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: () => setState(() => _step = _Step.post),
-            child: const Text('End visit'),
-          ),
-          TextButton(
-            onPressed: _cancelVisit,
-            child: const Text('Cancel visit'),
-          ),
-        ],
-      ),
-    );
   }
 }

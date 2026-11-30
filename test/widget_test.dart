@@ -16,6 +16,9 @@ void main() {
 
   testWidgets('visit result says it will sync when back online',
       (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: VisitResultView(
@@ -27,7 +30,7 @@ void main() {
             longestStreak: 5,
           ),
           pendingSync: true,
-          onDone: () {},
+          onContinue: () {},
         ),
       ),
     ));

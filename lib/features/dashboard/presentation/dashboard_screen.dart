@@ -734,7 +734,11 @@ class _RunsSection extends ConsumerWidget {
             if (runs.isEmpty) return const _NoRunsCard();
             return Column(
               children: [
-                for (final run in runs.take(3)) RunListTile(record: run),
+                for (final run in runs.take(3))
+                  RunListTile(
+                    record: run,
+                    onTap: () => context.push('/runs/detail', extra: run),
+                  ),
               ],
             );
           },
@@ -826,7 +830,12 @@ class _VisitTile extends StatelessWidget {
 
     return DashboardCard(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => context.push('/visits/detail', extra: visit),
+          child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
@@ -890,6 +899,8 @@ class _VisitTile extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
         ),
       ),
     );

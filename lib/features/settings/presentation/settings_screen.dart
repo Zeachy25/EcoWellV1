@@ -7,12 +7,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config.dart';
+import '../../../core/constants/legal.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/theme_mode.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../../ai/data/ai_consent_repository.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../auth/data/consent_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../reminders/data/reminder_scheduler.dart';
 
@@ -38,7 +40,10 @@ class SettingsScreen extends ConsumerWidget {
           const _ThemeModeTile(),
           const _Header('Reminders'),
           const _ReminderSettings(),
-          const _Header('AI features'),
+          // The same two choices, in the same words, as the Privacy and
+          // Consent page.
+          const _Header('Optional consents'),
+          const _CommunityConsentTile(),
           const _AiConsentTile(),
           const _Header('Privacy and help'),
           ListTile(
@@ -328,7 +333,9 @@ class _AiConsentTileState extends ConsumerState<_AiConsentTile> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await repo.set(allowed: allowed);
-      ref.invalidate(aiConsentProvider);
+      ref
+        ..invalidate(aiConsentProvider)
+        ..invalidate(consentStateProvider);
     } catch (e) {
       logDebug('Could not save AI consent: $e');
       messenger.showSnackBar(
@@ -344,14 +351,79 @@ class _AiConsentTileState extends ConsumerState<_AiConsentTile> {
     final consent = ref.watch(aiConsentProvider);
     return SwitchListTile(
       secondary: const Icon(Icons.auto_awesome_outlined),
-      title: const Text('Allow AI features'),
-      subtitle: const Text(
-        'Sends your chat messages, recent visit scores and the weather to an '
-        'AI service for the coach and visit notes. Turning this off stops '
-        'all AI requests at once.',
-      ),
+      title: const Text(kConsentBTitle),
+      subtitle: const Text(kConsentBText),
+      isThreeLine: true,
       value: consent.value ?? false,
       onChanged: consent.isLoading || _saving ? null : _set,
+    );
+  }
+}
+
+/// Optional Consent A. Off: posts, comments and My Day are hidden from
+/// others (not deleted) and new ones are not allowed until it is on again.
+class _CommunityConsentTile extends ConsumerStatefulWidget {
+  const _CommunityConsentTile();
+
+  @override
+  ConsumerState<_CommunityConsentTile> createState() =>
+      _CommunityConsentTileState();
+}
+
+class _CommunityConsentTileState extends ConsumerState<_CommunityConsentTile> {
+  bool _saving = false;
+
+  Future<void> _set(bool allowed) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!allowed) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Turn off Community sharing?'),
+          content: const Text(
+            'Your posts, comments and My Day will be hidden from other '
+            'users. Nothing is deleted: turn this on again to show them. '
+            'You can still read the feed.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Turn off'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ref.read(consentRepositoryProvider).setCommunity(allowed);
+      ref.invalidate(consentStateProvider);
+    } catch (e) {
+      logDebug('Could not save Consent A: $e');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not save. Please try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(consentStateProvider);
+    final value = state.value;
+    return SwitchListTile(
+      secondary: const Icon(Icons.groups_outlined),
+      title: const Text(kConsentATitle),
+      subtitle: const Text(kConsentAText),
+      value: value?.community ?? false,
+      // Disabled until loaded (or when supabase/consents.sql is missing).
+      onChanged: state.isLoading || value == null || _saving ? null : _set,
     );
   }
 }

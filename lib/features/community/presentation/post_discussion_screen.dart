@@ -13,6 +13,7 @@ import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../home/data/profile_providers.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
+import 'community_consent.dart';
 import 'post_likers_sheet.dart';
 import 'user_avatar.dart';
 
@@ -123,6 +124,8 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending || !_online()) return;
+    if (!await ensureCommunityConsent(context, ref)) return;
+    if (!mounted) return;
     setState(() => _sending = true);
     try {
       await _repo.addComment(_post.id, text);
@@ -216,6 +219,8 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     if (_likeBusy || !_online()) return;
     final before = _post;
     final liked = !before.likedByMe;
+    if (liked && !await ensureCommunityConsent(context, ref)) return;
+    if (!mounted) return;
     _likeBusy = true;
     _setPost(
       before.copyWith(

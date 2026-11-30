@@ -28,6 +28,7 @@ class AuthRepository {
     required String password,
     required String fullName,
     required DateTime birthdate,
+    bool consentA = false,
     bool aiConsent = false,
   }) async {
     final res = await _client.auth.signUp(
@@ -37,7 +38,9 @@ class AuthRepository {
         'full_name': fullName,
         'birthdate': _formatDate(birthdate),
         'consent_version': kConsentVersion,
-        // Optional Consent B; the sign-up trigger saves it on the profile.
+        // Optional Consents A and B; the sign-up trigger saves them on the
+        // profile (supabase/consents.sql).
+        'consent_a': consentA,
         'ai_consent': aiConsent,
       },
     );

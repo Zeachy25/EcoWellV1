@@ -1,22 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
-/// Required "I agree" checkbox. Put it inside a Form: calling
-/// formKey.currentState!.validate() fails until it is checked.
-class ConsentCheckboxField extends FormField<bool> {
-  ConsentCheckboxField({super.key})
-      : super(
-          initialValue: false,
-          validator: (v) =>
-              (v ?? false) ? null : 'You must agree to continue',
-          builder: (state) => _ConsentBody(state: state),
-        );
+import '../../features/auth/data/consent_repository.dart';
+import '../../features/auth/presentation/consent_screen.dart';
+
+/// The sign-up consent: one checkbox, "I have read and agree to the Terms
+/// and Privacy Policy." Ticking it (or tapping the link) opens the Privacy
+/// and Consent page; the box is ticked only after "I Agree" there, with the
+/// optional choices A and B made on that page. Put it inside a Form:
+/// validate() fails until it is ticked.
+class ConsentCheckboxField extends FormField<ConsentChoices> {
+  ConsentCheckboxField({super.key, ValueChanged<ConsentChoices?>? onChanged})
+    : super(
+        validator: (v) => v == null ? 'You must agree to continue' : null,
+        builder: (state) => _ConsentBody(state: state, onChanged: onChanged),
+      );
 }
 
 class _ConsentBody extends StatefulWidget {
-  const _ConsentBody({required this.state});
-  final FormFieldState<bool> state;
+  const _ConsentBody({required this.state, this.onChanged});
+
+  final FormFieldState<ConsentChoices> state;
+  final ValueChanged<ConsentChoices?>? onChanged;
 
   @override
   State<_ConsentBody> createState() => _ConsentBodyState();
@@ -24,7 +31,7 @@ class _ConsentBody extends StatefulWidget {
 
 class _ConsentBodyState extends State<_ConsentBody> {
   late final TapGestureRecognizer _tap = TapGestureRecognizer()
-    ..onTap = () => context.push('/legal');
+    ..onTap = _open;
 
   @override
   void dispose() {
@@ -32,10 +39,28 @@ class _ConsentBodyState extends State<_ConsentBody> {
     super.dispose();
   }
 
+  void _set(ConsentChoices? value) {
+    widget.state.didChange(value);
+    widget.onChanged?.call(value);
+  }
+
+  Future<void> _open() async {
+    final choices = await ConsentScreen.open(
+      context,
+      initial:
+          widget.state.value ??
+          const ConsentChoices(community: false, ai: false),
+    );
+    // Closed without agreeing: keep what was there before.
+    if (choices != null && mounted) _set(choices);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final state = widget.state;
+    final value = state.value;
+    String onOff(bool v) => v ? 'On' : 'Off';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -43,8 +68,15 @@ class _ConsentBodyState extends State<_ConsentBody> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Checkbox(
-              value: state.value ?? false,
-              onChanged: (v) => state.didChange(v),
+              value: value != null,
+              // Ticking opens the policy; unticking needs nothing.
+              onChanged: (v) {
+                if (v == true) {
+                  unawaited(_open());
+                } else {
+                  _set(null);
+                }
+              },
             ),
             Expanded(
               child: Padding(
@@ -57,15 +89,12 @@ class _ConsentBodyState extends State<_ConsentBody> {
                         text: 'Terms and Privacy Policy',
                         style: TextStyle(
                           color: scheme.primary,
+                          fontWeight: FontWeight.w600,
                           decoration: TextDecoration.underline,
                         ),
                         recognizer: _tap,
                       ),
-                      const TextSpan(
-                        text: ', and I consent to EcoWell collecting and '
-                            'processing my data, including my location '
-                            'during visits.',
-                      ),
+                      const TextSpan(text: '.'),
                     ],
                   ),
                 ),
@@ -73,6 +102,35 @@ class _ConsentBodyState extends State<_ConsentBody> {
             ),
           ],
         ),
+        if (value != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 48, bottom: 4),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Community Feed: ${onOff(value.community)} · '
+                  'AI Assistant: ${onOff(value.ai)} · ',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                InkWell(
+                  onTap: _open,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Change',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (state.hasError)
           Padding(
             padding: const EdgeInsets.only(left: 12),

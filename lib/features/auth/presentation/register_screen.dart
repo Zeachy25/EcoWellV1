@@ -8,6 +8,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/consent_checkbox_field.dart';
 import '../data/auth_repository.dart';
+import '../data/consent_repository.dart';
 import 'widgets/auth_form_widgets.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -29,7 +30,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _obscure = true;
 
   /// Optional Consent B: unticked unless the user chooses it.
-  bool _aiConsent = false;
+  /// Set by "I Agree" on the Privacy and Consent page; null = not agreed.
+  ConsentChoices? _consent;
 
   @override
   void dispose() {
@@ -61,7 +63,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             password: _password.text,
             fullName: _name.text.trim(),
             birthdate: _birthdate!,
-            aiConsent: _aiConsent,
+            consentA: _consent?.community ?? false,
+            aiConsent: _consent?.ai ?? false,
           );
       if (res.session == null && mounted) {
         // Email confirmation is ON in Supabase: ask for the 6-digit code.
@@ -204,27 +207,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         v != _password.text ? 'Passwords do not match' : null,
                   ),
                   gap,
-                  ConsentCheckboxField(),
-                  CheckboxListTile(
-                    value: _aiConsent,
-                    onChanged: (v) => setState(() => _aiConsent = v ?? false),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text(
-                      'Optional: allow AI features. Your chat messages and '
-                      'visit scores are sent to an AI service to write the '
-                      'coach replies and visit notes. You can change this '
-                      'in Settings.',
-                    ),
+                  ConsentCheckboxField(
+                    onChanged: (v) => setState(() => _consent = v),
                   ),
                   SizedBox(height: Responsive.size(context, 20)),
 
                   // Sign up button (login gradient button)
+                  // Stays faded until the Terms and Privacy Policy are agreed.
                   AuthGradientButton(
                     label: 'Sign up',
                     loading: _loading,
-                    onPressed: _submit,
+                    onPressed: _consent == null ? null : _submit,
                   ),
                   SizedBox(height: Responsive.size(context, 12)),
                 ],

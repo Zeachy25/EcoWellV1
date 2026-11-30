@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -6,15 +7,19 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/constants/legal.dart';
 import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
+import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../activities/data/activity_repository.dart';
 import '../../activities/domain/activity_models.dart';
+import '../../auth/data/consent_repository.dart';
 import '../../map/data/map_providers.dart';
+import '../../map/domain/green_space.dart';
 import '../data/ai_consent_repository.dart';
 import '../data/ai_providers.dart';
 import '../domain/ai_message.dart';
@@ -32,6 +37,55 @@ class AiChatScreen extends ConsumerStatefulWidget {
 class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+
+  /// "Not now" on the Consent B card hides it until the next visit here.
+  bool _offCardDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_showAiNoticeOnce()),
+    );
+  }
+
+  /// First time the assistant opens with Consent B on: a short notice of
+  /// what is sent where, shown once (profiles.consent_b_notice_seen).
+  Future<void> _showAiNoticeOnce() async {
+    try {
+      // Straight from the repository: reading the auto-disposed provider
+      // here could have it thrown away while it was still loading.
+      final repo = ref.read(consentRepositoryProvider);
+      final state = await repo.load();
+      if (state == null || !state.ai || state.aiNoticeSeen || !mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('Before you chat'),
+          content: const Text(
+            'Your messages, stress scores, visit history and the weather '
+            'near you are sent to Google Gemini to write replies.\n\n'
+            'The assistant is not a doctor. If you feel distressed or '
+            'unsafe, call 911 or the NCMH Crisis Hotline 1553.\n\n'
+            'Turn this off any time in Profile and Settings.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      );
+      await repo.markAiNoticeSeen();
+      if (mounted) ref.invalidate(consentStateProvider);
+    } catch (e) {
+      logDebug('AI notice skipped: $e');
+    }
+  }
 
   static const _quickPrompts = [
     'I feel stressed today',
@@ -75,10 +129,25 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           return distanceA.compareTo(distanceB);
         });
       }
-      return [
-        for (final space in ordered.take(5))
-          '${space.name} (${space.categoryLabel})',
-      ];
+      // "Mati Baywalk Park (Park, 1.2 km away, quiet 4.3/5)": the assistant
+      // uses the distance and quiet score to pick one place to suggest.
+      String describe(GreenSpace space) {
+        final parts = [space.categoryLabel];
+        if (position != null) {
+          final meters = Geolocator.distanceBetween(
+            position.latitude,
+            position.longitude,
+            space.lat,
+            space.lng,
+          );
+          parts.add('${formatDistance(meters)} away');
+        }
+        final quiet = space.quietScoreAvg;
+        if (quiet != null) parts.add('quiet ${quiet.toStringAsFixed(1)}/5');
+        return '${space.name} (${parts.join(', ')})';
+      }
+
+      return [for (final space in ordered.take(5)) describe(space)];
     } catch (e) {
       // Nearby places are optional context; the chat works without them.
       logDebug('Nearby places for the AI coach failed: $e');
@@ -153,6 +222,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   Widget build(BuildContext context) {
     final chat = ref.watch(aiChatControllerProvider);
+    // Watched here, every build, never inside an `if`: Riverpod keeps a
+    // conditional watch half-connected, so the card did not appear and
+    // closing the screen crashed.
+    final aiOff = ref.watch(aiConsentProvider).value == false;
+    final showConsentCard =
+        chat.consentRequired || (aiOff && !_offCardDismissed);
     ref.listen<AiChatState>(aiChatControllerProvider, (previous, next) {
       if (previous == null ||
           previous.messages.length != next.messages.length ||
@@ -173,8 +248,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       body: Column(
         children: [
           const _DisclaimerBar(),
-          if (chat.consentRequired)
-            const _AiConsentCard()
+          // Consent B off: offered up front, and nothing is sent until the
+          // user turns it on (the server refuses too).
+          if (showConsentCard)
+            _AiConsentCard(
+              onNotNow: () => setState(() => _offCardDismissed = true),
+            )
           else if (chat.error != null)
             _ErrorBar(
               message: chat.error!,
@@ -706,7 +785,9 @@ class _Composer extends StatelessWidget {
 /// Shown when the AI service refused because AI features are off
 /// (Optional Consent B). Turning them on here is the same as in Settings.
 class _AiConsentCard extends ConsumerStatefulWidget {
-  const _AiConsentCard();
+  const _AiConsentCard({required this.onNotNow});
+
+  final VoidCallback onNotNow;
 
   @override
   ConsumerState<_AiConsentCard> createState() => _AiConsentCardState();
@@ -721,7 +802,9 @@ class _AiConsentCardState extends ConsumerState<_AiConsentCard> {
     final chat = ref.read(aiChatControllerProvider.notifier);
     try {
       await repo.set(allowed: true);
-      ref.invalidate(aiConsentProvider);
+      ref
+        ..invalidate(aiConsentProvider)
+        ..invalidate(consentStateProvider);
       chat.clearError();
     } catch (e) {
       logDebug('Could not save AI consent: $e');
@@ -750,16 +833,15 @@ class _AiConsentCardState extends ConsumerState<_AiConsentCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Turn on AI features?',
+            'The AI Assistant is off',
             style: Theme.of(
               context,
             ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
           const Text(
-            'The AI coach sends your messages, your recent visit scores and '
-            'the weather to an AI service to write its replies. This is '
-            'optional, and you can turn it off any time in Settings.',
+            'Nothing is sent to Google Gemini unless you allow it.\n\n'
+            '$kConsentBTitle. $kConsentBText',
           ),
           const SizedBox(height: 10),
           Row(
@@ -772,9 +854,10 @@ class _AiConsentCardState extends ConsumerState<_AiConsentCard> {
               TextButton(
                 onPressed: _saving
                     ? null
-                    : () => ref
-                          .read(aiChatControllerProvider.notifier)
-                          .clearError(),
+                    : () {
+                        ref.read(aiChatControllerProvider.notifier).clearError();
+                        widget.onNotNow();
+                      },
                 child: const Text('Not now'),
               ),
             ],

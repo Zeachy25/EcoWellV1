@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -12,20 +13,25 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../geofence/data/geofence_service.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
 import '../data/destination_geocoder.dart';
-import '../data/ors_routing_service.dart';
+import '../data/directions_service.dart';
+import '../data/ors_routing_service.dart' show RoutingException, TravelMode;
 import '../domain/route_models.dart';
 import '../domain/route_progress.dart';
 
 part 'navigation_panels.dart';
 
-/// In-app walking directions: route line, live position, next instruction,
-/// automatic re-routing, and an arrival prompt that offers "Start visit".
+/// In-app directions (Google routes, openrouteservice as backup):
+/// a preview with walk / bike times, then the route line from your dot, the
+/// next turn, live position, automatic re-routing, a steps list and an
+/// arrival card that offers "Start visit".
 class NavigationScreen extends ConsumerStatefulWidget {
   const NavigationScreen({
     super.key,
@@ -42,7 +48,7 @@ class NavigationScreen extends ConsumerStatefulWidget {
 
 class _NavigationScreenState extends ConsumerState<NavigationScreen>
     with SingleTickerProviderStateMixin {
-  final _service = OrsRoutingService();
+  final _service = DirectionsService();
   final _geocoder = DestinationGeocoder();
 
   static const _maxAccuracyMeters = 30.0;
@@ -70,6 +76,18 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
 
   RouteInfo? _route;
   RouteProgress? _progress;
+
+  /// Walking or cycling; the preview lets the person switch.
+  TravelMode _mode = TravelMode.walking;
+
+  /// Routes already fetched in the preview, so switching back is free.
+  final Map<TravelMode, RouteInfo> _routesByMode = {};
+
+  /// False while the preview shows; true after "Start directions".
+  bool _started = false;
+
+  /// Meters left when directions started (for "x% of the way").
+  double? _tripMeters;
   Position? _pos;
   LatLng? _displayGps;
   LatLng? _destination;
@@ -83,7 +101,9 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
   bool _loading = true;
   bool _rerouting = false;
   bool _arrived = false;
-  bool _following = true;
+
+  /// The camera follows the dot only after "Start directions".
+  bool _following = false;
   bool _animating = false;
   double _bearing = 0;
   DateTime? _lastReroute;
@@ -358,6 +378,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     required LatLng origin,
     required bool initial,
   }) async {
+    final mode = _mode;
     if (initial) {
       setState(() {
         _loading = true;
@@ -368,10 +389,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     }
 
     try {
-      final route = await _service.bestWalkingRoute(from: origin, to: _dest);
+      final route = await _service.route(from: origin, to: _dest, mode: mode);
       if (!mounted) return;
 
       _applyRoute(route, origin);
+      if (!_started) _routesByMode[mode] = route;
 
       if (initial) {
         final display = _displayGps ?? origin;
@@ -384,6 +406,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       } else {
         setState(() => _rerouting = false);
       }
+      if (!_started) unawaited(_fitRoute());
     } on RoutingException catch (e) {
       if (!mounted) return;
       if (initial) {
@@ -556,12 +579,14 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     setState(() => _rerouting = true);
 
     try {
-      final route = await _service.bestWalkingRoute(
+      final route = await _service.route(
         from: _rawLatLng(p),
         to: _dest,
+        mode: _mode,
       );
       if (!mounted) return;
       _applyRoute(route, _rawLatLng(p));
+      if (!_started) _routesByMode[_mode] = route;
     } catch (e) {
       logDebug('Reroute failed: $e');
     } finally {
@@ -583,20 +608,126 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       _destinationConfirmed = false;
       _destinationNeedsReview = true;
     });
+    _routesByMode.clear(); // they led to the old pin
     await _loadRoute(origin: origin, initial: false);
   }
+
+  // ---- preview and steps --------------------------------------------------
+
+  /// Leaves the preview: the camera follows the dot from now on.
+  void _startDirections() {
+    final progress = _progress;
+    setState(() {
+      _started = true;
+      _following = true;
+      _tripMeters = progress?.remainingMeters ?? _route?.polylineLength;
+    });
+    unawaited(_followCamera(_currentDotPoint()));
+  }
+
+  /// Preview only: shows the route for walking or cycling. A route already
+  /// fetched for that mode is reused, so switching back costs nothing.
+  Future<void> _switchMode(TravelMode mode) async {
+    if (mode == _mode || _started || _rerouting) return;
+    final previous = _mode;
+    setState(() => _mode = mode);
+    final cached = _routesByMode[mode];
+    final origin = _displayGps ?? (_pos == null ? null : _rawLatLng(_pos!));
+    if (origin == null) return;
+    if (cached != null) {
+      _applyRoute(cached, origin);
+      unawaited(_fitRoute());
+      return;
+    }
+    await _loadRoute(origin: origin, initial: false);
+    // No route for this mode: keep the one that works.
+    if (!mounted || _routesByMode[mode] != null) return;
+    setState(() => _mode = previous);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          mode == TravelMode.cycling
+              ? 'No cycling route was found. Showing the walking route.'
+              : 'No walking route was found.',
+        ),
+      ),
+    );
+  }
+
+  /// Preview camera: the whole route and the destination on screen.
+  Future<void> _fitRoute() async {
+    final route = _route;
+    if (route == null || route.points.isEmpty) return;
+    final all = [...route.points, _dest, ?_displayGps];
+    var south = all.first.latitude, north = south;
+    var west = all.first.longitude, east = west;
+    for (final p in all) {
+      if (p.latitude < south) south = p.latitude;
+      if (p.latitude > north) north = p.latitude;
+      if (p.longitude < west) west = p.longitude;
+      if (p.longitude > east) east = p.longitude;
+    }
+    await _runCameraUpdate(
+      (c) => c.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(south, west),
+            northeast: LatLng(north, east),
+          ),
+          48,
+        ),
+      ),
+    );
+  }
+
+  /// Index of the next maneuver (the one the banner shows), or -1.
+  int _nextStepIndex(RouteInfo route, RouteProgress progress) {
+    final steps = route.steps;
+    if (steps.isEmpty) return -1;
+    final current = progress.stepIndex.clamp(0, steps.length - 1);
+    return current + 1 < steps.length ? current + 1 : -1;
+  }
+
+  void _showSteps(RouteInfo route) {
+    final progress = _progress;
+    if (progress == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _StepsSheet(
+        steps: route.steps,
+        activeIndex: _started ? _nextStepIndex(route, progress) : 0,
+        remainingTime: formatDuration(_remainingSeconds(route, progress)),
+        remainingDistance: formatDistance(progress.remainingMeters),
+      ),
+    );
+  }
+
+  double _remainingSeconds(RouteInfo route, RouteProgress progress) =>
+      route.distanceMeters <= 0
+      ? 0.0
+      : route.durationSeconds *
+            (progress.remainingMeters / route.distanceMeters);
 
   // ---- UI ----------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
+    final route = _route;
+    final showMap = !_loading && _error == null && (route != null || _arrived);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Directions to ${widget.space.name}',
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+      backgroundColor: context.eco.background,
+      // The map screens float their own controls over the map.
+      appBar: showMap
+          ? null
+          : AppBar(
+              title: Text(
+                'Directions to ${widget.space.name}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
       body: _buildBody(),
     );
   }
@@ -623,52 +754,28 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       );
     }
     final route = _route;
-    if (route == null) return _buildAlreadyThere();
-    return _buildNavigation(route);
-  }
-
-  Widget _buildAlreadyThere() {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.flag, size: 72, color: scheme.primary),
-            const SizedBox(height: 16),
-            Text(
-              'You are already at ${widget.space.name}',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'You are inside the location. Start your check-in when you are ready.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _startVisit,
-              child: const Text('Start check-in'),
-            ),
-            TextButton(
-              onPressed: () => context.pop(),
-              child: const Text('Not now'),
-            ),
-          ],
-        ),
-      ),
-    );
+    if (route == null && !_arrived) return const SizedBox.shrink();
+    return _buildMapView(route);
   }
 
   Set<Polyline> _buildPolylines(RouteInfo route, LatLng dot) {
     final pts = route.points;
     if (pts.isEmpty) return const <Polyline>{};
 
+    final dark = context.isDarkMode;
+    // While a new route loads, the old one turns grey.
+    final lineColor = _rerouting
+        ? const Color(0xFF9AA0A6)
+        : dark
+        ? const Color(0xFF3DD68C)
+        : const Color(0xFF22A06B);
+    const casingColor = Color(0xFF0F5C3A);
+
     final progress = _progress;
-    final anchor = progress?.snap.point ?? pts.first;
-    final segmentIndex = progress?.snap.segmentIndex ?? 0;
+    // In the preview the whole route shows; once started, only what is
+    // still ahead of the dot.
+    final anchor = _started ? (progress?.snap.point ?? pts.first) : pts.first;
+    final segmentIndex = _started ? (progress?.snap.segmentIndex ?? 0) : 0;
 
     final out = <Polyline>{};
 
@@ -679,7 +786,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       anchor.longitude,
     );
     if (startGap > 2) {
-      out.add(_dashedPolyline('routeStartGap', [dot, anchor]));
+      out.add(_dashedPolyline('routeStartGap', [dot, anchor], lineColor));
     }
 
     final solidPoints = <LatLng>[anchor];
@@ -699,7 +806,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
       if (endGap <= 2) {
         solidPoints[solidPoints.length - 1] = _dest;
       } else {
-        out.add(_dashedPolyline('routeEndGap', [end, _dest]));
+        out.add(_dashedPolyline('routeEndGap', [end, _dest], lineColor));
       }
     }
 
@@ -709,7 +816,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           polylineId: const PolylineId('routeCasing'),
           points: solidPoints,
           width: 12,
-          color: Colors.white,
+          color: casingColor,
           jointType: JointType.round,
           startCap: Cap.roundCap,
           endCap: Cap.roundCap,
@@ -721,7 +828,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           polylineId: const PolylineId('route'),
           points: solidPoints,
           width: 8,
-          color: Colors.blue.shade700,
+          color: lineColor,
           jointType: JointType.round,
           startCap: Cap.roundCap,
           endCap: Cap.roundCap,
@@ -733,12 +840,12 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     return out;
   }
 
-  Polyline _dashedPolyline(String id, List<LatLng> points) {
+  Polyline _dashedPolyline(String id, List<LatLng> points, Color color) {
     return Polyline(
       polylineId: PolylineId(id),
       points: points,
       width: 4,
-      color: Colors.blue.shade300.withValues(alpha: 0.9),
+      color: color.withValues(alpha: 0.8),
       patterns: [PatternItem.dash(12), PatternItem.gap(8)],
       jointType: JointType.round,
       startCap: Cap.roundCap,
@@ -746,59 +853,107 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     );
   }
 
-  Widget _buildNavigation(RouteInfo route) {
-    final progress = _progress!;
+  Widget _buildMapView(RouteInfo? route) {
+    final progress = _progress;
     final space = widget.space;
+    final dot = _dotInitialized
+        ? _animatedDot
+        : (_displayGps ?? LatLng(space.lat, space.lng));
+    final mq = MediaQuery.of(context);
+    final navigating = _started && !_arrived && route != null;
 
-    final dot = _animatedDot;
-
-    final steps = route.steps;
-    final rawStepIndex = progress.stepIndex;
-    final currentStepIndex = steps.isEmpty
-        ? -1
-        : rawStepIndex < 0
-        ? 0
-        : rawStepIndex >= steps.length
-        ? steps.length - 1
-        : rawStepIndex;
-    final nextStepIndex = currentStepIndex + 1;
-    final nextStep = nextStepIndex < steps.length ? steps[nextStepIndex] : null;
-
-    String instruction;
-    IconData icon;
-    if (_arrived) {
-      instruction = 'You have arrived';
-      icon = Icons.flag;
-    } else if (nextStep != null) {
-      instruction = nextStep.instruction;
-      icon = _iconForType(nextStep.type);
-    } else {
-      instruction = 'Continue to your destination';
-      icon = Icons.straight;
+    // Banner: the next maneuver and, when there is one, the one after it.
+    Widget? banner;
+    if (navigating && progress != null) {
+      final next = _nextStepIndex(route, progress);
+      final nextStep = next >= 0 ? route.steps[next] : null;
+      final then = next >= 0 && next + 1 < route.steps.length
+          ? route.steps[next + 1]
+          : null;
+      banner = _InstructionBanner(
+        icon: nextStep == null ? Icons.straight : maneuverIcon(nextStep.type),
+        distanceText: formatDistance(progress.toNextMeters),
+        instruction: nextStep?.instruction ?? 'Continue to your destination',
+        thenIcon: then == null ? null : maneuverIcon(then.type),
+        thenText: then?.instruction,
+        rerouting: _rerouting,
+        offRouteMeters: progress.offRouteMeters,
+      );
     }
 
-    final remainingTime = route.distanceMeters <= 0
+    final remaining = route == null || progress == null
         ? 0.0
-        : route.durationSeconds *
-              (progress.remainingMeters / route.distanceMeters);
+        : _remainingSeconds(route, progress);
+    final eta = TimeOfDay.fromDateTime(
+      DateTime.now().add(Duration(seconds: remaining.round())),
+    );
+    final etaText = MaterialLocalizations.of(context).formatTimeOfDay(eta);
+    final trip = _tripMeters;
+    final fraction = trip == null || trip <= 0 || progress == null
+        ? 0.0
+        : (1 - progress.remainingMeters / trip).clamp(0.0, 1.0);
+
+    final Widget bottom;
+    if (_arrived) {
+      bottom = _ArrivedCard(
+        placeName: space.name,
+        onStartVisit: _startVisit,
+        onNotNow: () => context.pop(),
+      );
+    } else if (!_started && route != null && progress != null) {
+      bottom = _PreviewCard(
+        space: space,
+        photo: _placePhoto(56),
+        mode: _mode,
+        routesByMode: _routesByMode,
+        loading: _rerouting,
+        attribution: route.provider == RouteProvider.openrouteservice,
+        onMode: _switchMode,
+        onStart: _startDirections,
+        onSteps: () => _showSteps(route),
+        onOpenExternal: _openInGoogleMaps,
+      );
+    } else if (route != null && progress != null) {
+      bottom = _ProgressCard(
+        placeName: space.name,
+        photo: _placePhoto(48),
+        remainingTime: formatDuration(remaining),
+        remainingDistance: formatDistance(progress.remainingMeters),
+        arrivalTime: etaText,
+        fraction: fraction,
+        attribution: route.provider == RouteProvider.openrouteservice,
+        onSteps: () => _showSteps(route),
+        onEnd: () => context.pop(),
+      );
+    } else {
+      bottom = const SizedBox.shrink();
+    }
 
     return Stack(
       children: [
         GoogleMap(
           initialCameraPosition: CameraPosition(target: dot, zoom: 17),
-          polylines: _buildPolylines(route, dot),
+          style: context.isDarkMode ? _darkMapStyle : null,
+          // Keeps the Google logo and fitted routes clear of the cards.
+          padding: EdgeInsets.only(
+            top: mq.padding.top + (navigating ? 150 : 70),
+            bottom: navigating ? 190 : 280,
+          ),
+          polylines: route == null || _arrived
+              ? const <Polyline>{}
+              : _buildPolylines(route, dot),
           polygons: {
             if (space.boundary.length >= 3)
               Polygon(
                 polygonId: const PolygonId('destination'),
                 points: space.boundary,
                 strokeWidth: 2,
-                strokeColor: Colors.green.shade800,
-                fillColor: Colors.green.withValues(alpha: 0.25),
+                strokeColor: AppColors.primaryGreen,
+                fillColor: AppColors.mintGreen.withValues(alpha: 0.25),
               ),
           },
           markers: {
-            if (_userDotIcon != null)
+            if (_userDotIcon != null && (_dotInitialized || _displayGps != null))
               Marker(
                 markerId: const MarkerId('userDot'),
                 position: dot,
@@ -816,7 +971,7 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
                 title: space.name,
                 snippet: _destinationLabel,
               ),
-              draggable: _destinationNeedsReview,
+              draggable: _destinationNeedsReview && !_arrived,
               onDragEnd: (point) {
                 _onDestinationDragEnd(point);
               },
@@ -826,7 +981,11 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,
-          onMapCreated: (c) => _map = c,
+          compassEnabled: false,
+          onMapCreated: (c) {
+            _map = c;
+            if (!_started) unawaited(_fitRoute());
+          },
           onCameraMoveStarted: () {
             // A finger gesture (not our own animation) stops auto-follow.
             if (!_animating && _following) {
@@ -835,96 +994,140 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
           },
         ),
 
-        // Next instruction
+        // Top: back button (preview) or the turn banner, then the
+        // "drag the pin to the entrance" bar when the entrance is unsure.
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          child: _InstructionBanner(
-            icon: icon,
-            distanceText: _arrived ? '' : formatDistance(progress.toNextMeters),
-            instruction: instruction,
-            rerouting: _rerouting,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (banner != null)
+                    banner
+                  else
+                    _RoundButton(
+                      icon: Icons.arrow_back,
+                      tooltip: 'Back',
+                      onPressed: () => context.pop(),
+                    ),
+                  if (_destinationNeedsReview && !_arrived) ...[
+                    const SizedBox(height: 10),
+                    _DestinationReviewBar(onConfirm: _confirmDestination),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
 
-        if (_destinationNeedsReview && !_arrived)
-          Positioned(
-            top: 100,
-            left: 16,
-            right: 16,
-            child: _DestinationReviewBar(onConfirm: _confirmDestination),
-          ),
-
-        // Bottom panel
+        // Bottom: recenter button above the card.
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (!_following && !_arrived)
-                Padding(
-                  padding: const EdgeInsets.only(right: 16, bottom: 8),
-                  child: FloatingActionButton.small(
-                    heroTag: 'recenter',
-                    tooltip: 'Recenter',
-                    onPressed: () {
-                      setState(() => _following = true);
-                      _followCamera(_currentDotPoint());
-                    },
-                    child: const Icon(Icons.my_location),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (navigating && !_following)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _RoundButton(
+                        icon: Icons.my_location,
+                        tooltip: 'Recenter',
+                        accent: true,
+                        onPressed: () {
+                          setState(() => _following = true);
+                          _followCamera(_currentDotPoint());
+                        },
+                      ),
+                    ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0, 0.15),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        _arrived
+                            ? 'arrived'
+                            : _started
+                            ? 'progress'
+                            : 'preview',
+                      ),
+                      child: bottom,
+                    ),
                   ),
-                ),
-              _BottomPanel(
-                arrived: _arrived,
-                placeName: space.name,
-                remainingDistance: formatDistance(progress.remainingMeters),
-                remainingTime: formatDuration(remainingTime),
-                onEnd: () => context.pop(),
-                onStartVisit: _startVisit,
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  /// openrouteservice maneuver codes -> icons.
-  IconData _iconForType(int type) {
-    switch (type) {
-      case 0:
-        return Icons.turn_left;
-      case 1:
-        return Icons.turn_right;
-      case 2:
-        return Icons.turn_sharp_left;
-      case 3:
-        return Icons.turn_sharp_right;
-      case 4:
-        return Icons.turn_slight_left;
-      case 5:
-        return Icons.turn_slight_right;
-      case 6:
-        return Icons.straight;
-      case 7:
-      case 8:
-        return Icons.roundabout_left;
-      case 9:
-        return Icons.u_turn_left;
-      case 10:
-        return Icons.flag;
-      case 11:
-        return Icons.navigation;
-      case 12:
-        return Icons.fork_left;
-      case 13:
-        return Icons.fork_right;
-      default:
-        return Icons.straight;
-    }
+  /// The place photo, or a green leaf tile when there is none.
+  Widget _placePhoto(double size) {
+    final url = widget.space.photoUrl?.trim();
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.25),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF9FD3B4), Color(0xFF2E7D4F)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Icon(Icons.eco_outlined, color: Colors.white, size: size * 0.45),
+    );
+    if (url == null || url.isEmpty) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.25),
+      child: CachedNetworkImage(
+        imageUrl: url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        placeholder: (_, _) => fallback,
+        errorWidget: (_, _, _) => fallback,
+      ),
+    );
   }
 }
+
+/// A calm dark map for dark mode (roads, parks and water still readable).
+const _darkMapStyle = '''
+[
+  {"elementType": "geometry", "stylers": [{"color": "#1d2c25"}]},
+  {"elementType": "labels.text.fill", "stylers": [{"color": "#9fb8aa"}]},
+  {"elementType": "labels.text.stroke", "stylers": [{"color": "#16221c"}]},
+  {"featureType": "poi", "elementType": "geometry", "stylers": [{"color": "#22362c"}]},
+  {"featureType": "poi.park", "elementType": "geometry", "stylers": [{"color": "#1f4a33"}]},
+  {"featureType": "poi.park", "elementType": "labels.text.fill", "stylers": [{"color": "#7fc4a0"}]},
+  {"featureType": "road", "elementType": "geometry", "stylers": [{"color": "#33463c"}]},
+  {"featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#1a2620"}]},
+  {"featureType": "road.highway", "elementType": "geometry", "stylers": [{"color": "#4a5f53"}]},
+  {"featureType": "transit", "elementType": "geometry", "stylers": [{"color": "#2a3a32"}]},
+  {"featureType": "water", "elementType": "geometry", "stylers": [{"color": "#0f2a33"}]},
+  {"featureType": "water", "elementType": "labels.text.fill", "stylers": [{"color": "#5d8a99"}]}
+]
+''';

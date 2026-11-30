@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../domain/stress_band.dart';
 import '../domain/visit_models.dart';
+import 'stress_charts.dart';
+import 'visit_scene.dart';
 
+/// Before vs after for a finished visit: the Stress Reduction Score, its band,
+/// the before → after line, the streak, the AI coach's note and, when stress
+/// is high, support contacts. Numbers come straight from [result].
 class VisitResultView extends StatelessWidget {
   const VisitResultView({
     super.key,
     required this.result,
-    required this.onDone,
+    required this.onContinue,
     this.pendingSync = false,
     this.aiSummary,
     this.aiSummaryLoading = false,
   });
 
   final VisitResult result;
-  final VoidCallback onDone;
+  final VoidCallback onContinue;
 
   /// True when the visit was saved on the phone and is waiting for the
   /// connection to reach the server.
@@ -43,144 +50,270 @@ class VisitResultView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final eco = context.eco;
+    final r = result.stressReductionScore;
+    final band = StressBand.of(r);
+    final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final bandColor = r > 0
+        ? eco.accent
+        : r == 0
+        ? eco.textSecondary
+        : eco.warningText;
+    final bandFill = r > 0
+        ? eco.mintLight
+        : r == 0
+        ? eco.surfaceMuted
+        : eco.orangeLight;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Icon(Icons.celebration, size: 64, color: scheme.primary),
-          const SizedBox(height: 12),
-          Text('Visit complete',
-              style: textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 24),
-          Card(
-            color: scheme.primaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Text('Stress Reduction Score', style: textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Text(
-                    result.stressReductionScore > 0
-                        ? '+${result.stressReductionScore}'
-                        : '${result.stressReductionScore}',
-                    style: textTheme.displayMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(24, top, 24, 16),
+            children: [
+              const FadeUp(child: SceneEyebrow('Stress reduction')),
+              const SizedBox(height: 4),
+              Semantics(
+                label:
+                    'Stress Reduction Score ${r > 0 ? 'plus ' : ''}$r. '
+                    '${band.label}.',
+                child: ExcludeSemantics(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      _CountUp(value: r, color: eco.greenInk),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          r > 0
+                              ? (r == 1 ? 'point calmer' : 'points calmer')
+                              : r == 0
+                              ? 'no change'
+                              : (r == -1 ? 'point higher' : 'points higher'),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: eco.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    StressBand.of(result.stressReductionScore).label,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              FadeUp(
+                delay: const Duration(milliseconds: 150),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: bandFill,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.eco_outlined, size: 15, color: bandColor),
+                        const SizedBox(width: 6),
+                        Text(
+                          band.label,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: bandColor,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(_message, textAlign: TextAlign.center),
-                ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _ScoreTile(label: 'Before', value: result.preScore)),
-              const SizedBox(width: 12),
-              Expanded(child: _ScoreTile(label: 'After', value: result.postScore)),
+              const SizedBox(height: 4),
+              Text(
+                band.description,
+                style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              StressPathChart(before: result.preScore, after: result.postScore),
+              const SizedBox(height: 16),
+              FadeUp(
+                delay: const Duration(milliseconds: 300),
+                child: Text(
+                  _message,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    height: 1.5,
+                    color: eco.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              FadeUp(
+                delay: const Duration(milliseconds: 380),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: context.isDarkMode
+                        ? const Color(0xFF3A2F14)
+                        : const Color(0xFFFFF4D6),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department,
+                        color: AppColors.streakOrange,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text:
+                                    '${result.streakCount}-day streak',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              TextSpan(
+                                text:
+                                    ' · longest ${result.longestStreak} '
+                                    '${result.longestStreak == 1 ? 'day' : 'days'}',
+                              ),
+                            ],
+                          ),
+                          style: TextStyle(color: eco.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (aiSummaryLoading || aiSummary != null) ...[
+                const SizedBox(height: 12),
+                _AiSummaryCard(summary: aiSummary),
+              ],
+              if (needsSupportContacts(
+                postScore: result.postScore,
+                reduction: r,
+              )) ...[
+                const SizedBox(height: 12),
+                const CrisisContactsCard(
+                  message:
+                      'Your stress score is high right now. Talking to someone '
+                      'can help. These lines are free and confidential.',
+                ),
+              ],
+              if (pendingSync) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: eco.infoLight,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.cloud_off, size: 20, color: eco.infoText),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Saved on this phone. Your visit and scores will be '
+                          'synced when you are back online.',
+                          style: TextStyle(fontSize: 13, color: eco.infoText),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 4),
-          Text('Stress scores range from 0 to 16. Lower means calmer.',
-              style: textTheme.bodySmall, textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          ListTile(
-            leading: Icon(Icons.local_fire_department, color: scheme.primary),
-            title: Text('Streak: ${result.streakCount} '
-                '${result.streakCount == 1 ? 'day' : 'days'}'),
-            subtitle: Text('Longest: ${result.longestStreak} '
-                '${result.longestStreak == 1 ? 'day' : 'days'}'),
-          ),
-          if (aiSummaryLoading || aiSummary != null) ...[
-            const SizedBox(height: 8),
-            _AiSummaryCard(summary: aiSummary),
-          ],
-          if (needsSupportContacts(
-            postScore: result.postScore,
-            reduction: result.stressReductionScore,
-          )) ...[
-            const SizedBox(height: 12),
-            const CrisisContactsCard(
-              message:
-                  'Your stress score is high right now. Talking to someone '
-                  'can help. These lines are free and confidential.',
-            ),
-          ],
-          const SizedBox(height: 16),
-          if (pendingSync) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: scheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.cloud_off, size: 20),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Saved on this phone. Your visit and scores will be '
-                      'synced when you are back online.',
-                      style: TextStyle(fontSize: 13),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton(
+                  onPressed: onContinue,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                    backgroundColor: AppColors.primaryGreen,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
                     ),
                   ),
-                ],
-              ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Continue'),
+                      SizedBox(width: 8),
+                      Icon(Icons.arrow_forward, size: 20),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Scores go from 0 to 16; lower is calmer. EcoWell is a '
+                  'wellness tool, not a medical assessment.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: eco.textTertiary),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-          ],
-          FilledButton(onPressed: onDone, child: const Text('Done')),
-          const SizedBox(height: 8),
-          Text(
-            'EcoWell is a wellness tool, not a medical assessment.',
-            style: textTheme.bodySmall,
-            textAlign: TextAlign.center,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _ScoreTile extends StatelessWidget {
-  const _ScoreTile({required this.label, required this.value});
-  final String label;
+/// The score counting up (or down) from 0, with its sign.
+class _CountUp extends StatelessWidget {
+  const _CountUp({required this.value, required this.color});
+
   final int value;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-          children: [
-            Text(label, style: textTheme.bodyMedium),
-            const SizedBox(height: 4),
-            Text('$value',
-                style: textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
+    final still = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: still ? value.toDouble() : 0, end: value.toDouble()),
+      duration: const Duration(milliseconds: 1100),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, _) {
+        final n = v.round();
+        return Text(
+          n > 0 ? '+$n' : '$n',
+          style: TextStyle(
+            fontSize: 58,
+            height: 1,
+            fontWeight: FontWeight.w800,
+            color: color,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        );
+      },
     );
   }
 }
 
-/// The AI coach's note on the result screen (a spinner while it loads).
+/// The AI coach's note on the result screen (a short line while it loads).
 class _AiSummaryCard extends StatelessWidget {
   const _AiSummaryCard({required this.summary});
 
@@ -188,23 +321,34 @@ class _AiSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final eco = context.eco;
     final text = summary;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.auto_awesome, color: scheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: text == null
-                  ? const Text('Writing a short note about your visit…')
-                  : Text(text),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: eco.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: eco.cardBorder),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.auto_awesome, color: eco.accent, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: Text(
+                text ?? 'Writing a short note about your visit…',
+                key: ValueKey(text),
+                style: TextStyle(
+                  height: 1.45,
+                  color: text == null ? eco.textSecondary : eco.textPrimary,
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

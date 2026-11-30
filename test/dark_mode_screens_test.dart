@@ -26,20 +26,38 @@ void main() {
     home: home,
   );
 
+  const sampleResult = VisitResult(
+    preScore: 10,
+    postScore: 7,
+    stressReductionScore: 3,
+    streakCount: 2,
+    longestStreak: 5,
+  );
+
   final cases = <String, Widget>{
     'onboarding': const OnboardingScreen(),
     'offline strip': const Scaffold(body: OfflineStrip()),
     'visit result': Scaffold(
       body: VisitResultView(
-        result: const VisitResult(
-          preScore: 10,
-          postScore: 7,
-          stressReductionScore: 3,
-          streakCount: 2,
-          longestStreak: 5,
-        ),
+        result: sampleResult,
         pendingSync: false,
-        onDone: () {},
+        onContinue: () {},
+      ),
+    ),
+    'visit result with AI summary': Scaffold(
+      body: VisitResultView(
+        result: sampleResult,
+        pendingSync: false,
+        aiSummary: 'Sample summary',
+        onContinue: () {},
+      ),
+    ),
+    'visit result with AI summary loading': Scaffold(
+      body: VisitResultView(
+        result: sampleResult,
+        pendingSync: false,
+        aiSummaryLoading: true,
+        onContinue: () {},
       ),
     ),
     'dashboard skeleton': const Scaffold(body: DashboardSkeleton()),

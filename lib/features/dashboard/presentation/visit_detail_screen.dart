@@ -1,0 +1,583 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/eco_colors.dart';
+import '../../../core/utils/format.dart';
+import '../../community/domain/post_attachment.dart';
+import '../../map/data/map_providers.dart';
+import '../../map/domain/green_space.dart';
+import '../../visit/domain/stress_band.dart';
+import '../domain/dashboard_models.dart';
+
+/// One finished green space visit, opened from Recent visits: where and
+/// when, how the stress check-in changed, and a link to the place.
+class VisitDetailScreen extends ConsumerWidget {
+  const VisitDetailScreen({super.key, required this.visit});
+
+  final VisitRecord visit;
+
+  /// PSS-4 totals run from 0 to 16.
+  static const _maxScore = 16;
+
+  /// The place, by id when the dashboard sent one, otherwise by name.
+  GreenSpace? _findPlace(List<GreenSpace> spaces) {
+    final id = visit.placeId;
+    for (final s in spaces) {
+      if (id != null ? s.id == id : s.name == visit.placeName) return s;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final eco = context.eco;
+    final v = visit;
+    final d = v.duration;
+    final band = StressBand.of(v.reduction);
+    final place = ref.watch(greenSpacesProvider).whenOrNull(data: _findPlace);
+
+    final meta = [
+      formatFullDate(v.entryTime),
+      formatTime(v.entryTime),
+      if (d != null) formatDuration(d.inSeconds.toDouble()),
+    ].join(' · ');
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: eco.background,
+        // One Column, not slivers: a scroll view paints its first sliver on
+        // top, which hid the top of the result card under the banner. A
+        // Column paints in order, so the card sits over the banner's edge.
+        body: SingleChildScrollView(
+          padding: EdgeInsets.only(
+            bottom: 24 + MediaQuery.paddingOf(context).bottom,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(
+                placeName: v.placeName,
+                meta: meta,
+                photoUrl: place?.photoUrl,
+                onBack: () => context.pop(),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                  Transform.translate(
+                    offset: const Offset(0, -30),
+                    child: _ResultCard(
+                      visit: v,
+                      band: band,
+                      maxScore: _maxScore,
+                    ),
+                  ),
+                  // Takes back the space the card was moved up by.
+                  Transform.translate(
+                    offset: const Offset(0, -16),
+                    child: _TimelineCard(visit: v),
+                  ),
+                  if (place != null && v.visitId != null) ...[
+                    // The timeline above is drawn 16 px higher than its
+                    // slot, so this gap already looks 16 px tall.
+                    FilledButton.icon(
+                      onPressed: () => context.push(
+                        '/post/new',
+                        extra: VisitAttachment(
+                          visitId: v.visitId!,
+                          placeId: place.id,
+                          place: place,
+                          entryTime: v.entryTime,
+                          minutes: d?.inMinutes ?? 0,
+                          reduction: v.reduction,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: AppColors.primaryGreen,
+                        foregroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                      ),
+                      icon: const Icon(Icons.ios_share),
+                      label: const Text('Share this visit'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (place != null) ...[
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          context.push('/location/${place.id}', extra: place),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        foregroundColor: AppColors.primaryGreen,
+                        side: const BorderSide(
+                          color: AppColors.primaryGreen,
+                          width: 1.5,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      icon: const Icon(Icons.place_outlined),
+                      label: const Text('View this place'),
+                    ),
+                  ],
+                ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.placeName,
+    required this.meta,
+    required this.onBack,
+    this.photoUrl,
+  });
+
+  final String placeName;
+  final String meta;
+  final VoidCallback onBack;
+
+  /// The place's own photo; the drawn hills show while it loads, when the
+  /// place has none, or offline.
+  final String? photoUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = photoUrl?.trim() ?? '';
+    return ColoredBox(
+      color: AppColors.forestDark,
+      child: Stack(
+        children: [
+          const Positioned.fill(child: CustomPaint(painter: _HillsPainter())),
+          if (url.isNotEmpty) ...[
+            Positioned.fill(
+              child: CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                fadeInDuration: const Duration(milliseconds: 300),
+                placeholder: (_, _) => const SizedBox.shrink(),
+                errorWidget: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+            // Darkens the photo so the white text always reads.
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x99000000),
+                      Color(0x33000000),
+                      Color(0xCC0D2E1F),
+                    ],
+                    stops: [0, 0.4, 1],
+                  ),
+                ),
+              ),
+            ),
+          ],
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              // Taller with a photo so more of the place shows.
+              padding: EdgeInsets.fromLTRB(12, 8, 20, url.isEmpty ? 64 : 120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconButton(
+                    tooltip: 'Back',
+                    onPressed: onBack,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                    ),
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  ),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'GREEN SPACE VISIT',
+                          style: TextStyle(
+                            color: Color(0xFFB5D5C4),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          placeName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 27,
+                            height: 1.15,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          meta,
+                          style: const TextStyle(
+                            color: AppColors.textOnDarkMuted,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The stress change, in the same words as the visit result screen.
+class _ResultCard extends StatelessWidget {
+  const _ResultCard({
+    required this.visit,
+    required this.band,
+    required this.maxScore,
+  });
+
+  final VisitRecord visit;
+  final StressBand band;
+  final int maxScore;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final r = visit.reduction;
+    final better = r > 0;
+    final worse = r < 0;
+    final color = better
+        ? eco.accent
+        : (worse ? AppColors.scoreLow : eco.textSecondary);
+    final tileBg = better
+        ? eco.mintLight
+        : (worse
+              ? AppColors.scoreLow.withValues(alpha: 0.12)
+              : eco.surfaceMuted);
+    final points = r.abs() == 1 ? 'point' : 'points';
+    // Worded, not signed: the dashboard shows a drop in stress as "+5".
+    final headline = better
+        ? '$r $points lower'
+        : worse
+        ? '${-r} $points higher'
+        : 'No change';
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: tileBg,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(
+                  better
+                      ? Icons.trending_down
+                      : (worse ? Icons.trending_up : Icons.trending_flat),
+                  color: color,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      headline,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: color,
+                      ),
+                    ),
+                    Text(
+                      band.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: eco.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${band.description}.',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: eco.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 18),
+          _ScoreBar(
+            label: 'Before your visit',
+            score: visit.preScore,
+            max: maxScore,
+            color: AppColors.scoreModerate,
+          ),
+          const SizedBox(height: 12),
+          _ScoreBar(
+            label: 'After your visit',
+            score: visit.postScore,
+            max: maxScore,
+            color: better ? AppColors.mintGreen : color,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Stress check-in score (PSS-4). Lower means less stress.',
+            style: TextStyle(fontSize: 12, color: eco.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreBar extends StatelessWidget {
+  const _ScoreBar({
+    required this.label,
+    required this.score,
+    required this.max,
+    required this.color,
+  });
+
+  final String label;
+  final int score;
+  final int max;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    return Semantics(
+      label: '$label: $score out of $max',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(fontSize: 13, color: eco.textSecondary),
+                ),
+              ),
+              Text(
+                '$score / $max',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: eco.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: (score / max).clamp(0.0, 1.0)),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 700),
+              curve: Curves.easeOutCubic,
+              builder: (_, value, _) => LinearProgressIndicator(
+                value: value,
+                minHeight: 12,
+                color: color,
+                backgroundColor: eco.surfaceMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelineCard extends StatelessWidget {
+  const _TimelineCard({required this.visit});
+
+  final VisitRecord visit;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final d = visit.duration;
+    final exit = visit.exitTime;
+    final rows = [
+      (AppColors.mintGreen, 'Arrived and checked in', formatTime(visit.entryTime)),
+      if (d != null)
+        (AppColors.jade, 'Time in nature', formatDuration(d.inSeconds.toDouble())),
+      if (exit != null)
+        (AppColors.forestDark, 'Finished check-out', formatTime(exit)),
+    ];
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Your visit',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: eco.greenInk,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    margin: const EdgeInsets.only(left: 6, right: 14),
+                    decoration: BoxDecoration(
+                      color: context.isDarkMode && row.$1 == AppColors.forestDark
+                          ? eco.textSecondary
+                          : row.$1,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      row.$2,
+                      style: TextStyle(fontSize: 14, color: eco.textPrimary),
+                    ),
+                  ),
+                  Text(
+                    row.$3,
+                    style: TextStyle(fontSize: 14, color: eco.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: eco.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: context.isDarkMode ? Border.all(color: eco.cardBorder) : null,
+        boxShadow: [
+          BoxShadow(
+            color: eco.shadowColor,
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Two soft hills and a sprout behind the header text.
+class _HillsPainter extends CustomPainter {
+  const _HillsPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    canvas
+      ..drawCircle(Offset(w * 0.8, h * 0.26), 42, Paint()..color = AppColors.forestMid)
+      ..drawPath(
+        Path()
+          ..moveTo(0, h * 0.72)
+          ..cubicTo(w * 0.2, h * 0.56, w * 0.38, h * 0.63, w * 0.54, h * 0.7)
+          ..cubicTo(w * 0.7, h * 0.78, w * 0.85, h * 0.6, w, h * 0.65)
+          ..lineTo(w, h)
+          ..lineTo(0, h)
+          ..close(),
+        Paint()..color = AppColors.forestMid,
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(0, h * 0.86)
+          ..cubicTo(w * 0.23, h * 0.77, w * 0.44, h * 0.82, w * 0.64, h * 0.87)
+          ..cubicTo(w * 0.8, h * 0.9, w * 0.9, h * 0.85, w, h * 0.84)
+          ..lineTo(w, h)
+          ..lineTo(0, h)
+          ..close(),
+        Paint()..color = AppColors.primaryGreen,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_HillsPainter old) => false;
+}
+
+/// Shown if the visit could not be passed to the details screen (for
+/// example after the app was restored from the background).
+class VisitNotFoundScreen extends StatelessWidget {
+  const VisitNotFoundScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text(
+            'This visit could not be opened. Go back and tap it again.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+}

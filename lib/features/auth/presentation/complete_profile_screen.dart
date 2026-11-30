@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/consent_checkbox_field.dart';
 import '../data/auth_repository.dart';
+import '../data/consent_repository.dart';
 import 'widgets/auth_form_widgets.dart';
 
 /// Shown after login when the profile is missing the birthdate (Google
@@ -25,6 +26,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   final _birthdateText = TextEditingController();
   DateTime? _birthdate;
   bool _loading = false;
+  ConsentChoices? _consent;
 
   @override
   void dispose() {
@@ -50,6 +52,12 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
           .completeProfile(
             birthdate: widget.needsBirthdate ? _birthdate : null,
           );
+      // Optional Consents A and B from the Privacy and Consent page.
+      final consent = _consent;
+      if (consent != null) {
+        await ref.read(consentRepositoryProvider).agree(consent);
+        ref.invalidate(consentStateProvider);
+      }
       if (mounted) context.go('/home');
     } catch (e) {
       if (!mounted) return;
@@ -112,10 +120,12 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
-                  ConsentCheckboxField(),
+                  ConsentCheckboxField(
+                    onChanged: (v) => setState(() => _consent = v),
+                  ),
                   const SizedBox(height: 16),
                   FilledButton(
-                    onPressed: _loading ? null : _submit,
+                    onPressed: _loading || _consent == null ? null : _submit,
                     child: _loading
                         ? const SizedBox(
                             height: 22,

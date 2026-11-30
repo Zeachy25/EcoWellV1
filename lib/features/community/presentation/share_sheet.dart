@@ -18,6 +18,7 @@ Future<void> openShareForPost(
   required FeedPost post,
   required CommunityRepository repo,
   required VoidCallback onShared,
+  Future<bool> Function()? beforeShareToFeed,
 }) async {
   if (post.isShareUnavailable) {
     _showUnavailable(context);
@@ -31,11 +32,13 @@ Future<void> openShareForPost(
       place: sharedPlace,
       repo: repo,
       onShared: onShared,
+      beforeShareToFeed: beforeShareToFeed,
     );
     return;
   }
 
   final target = post.sharedPost ?? post;
+  final allowed = beforeShareToFeed ?? () async => true;
   if (target.isShareUnavailable) {
     _showUnavailable(context);
     return;
@@ -45,6 +48,8 @@ Future<void> openShareForPost(
     context,
     post: target,
     onShareToFeed: (caption) async {
+      // Reposting to the feed needs Consent A; sharing to other apps not.
+      if (!await allowed()) return;
       await repo.sharePostToFeed(postId: target.id, caption: caption);
       onShared();
     },
@@ -57,11 +62,13 @@ Future<void> openShareForPlace(
   required GreenSpace place,
   required CommunityRepository repo,
   required VoidCallback onShared,
+  Future<bool> Function()? beforeShareToFeed,
 }) {
   return showPlaceShareSheet(
     context,
     place: place,
     onShareToFeed: (caption) async {
+      if (beforeShareToFeed != null && !await beforeShareToFeed()) return;
       await repo.sharePlaceToFeed(placeId: place.id, caption: caption);
       onShared();
     },
