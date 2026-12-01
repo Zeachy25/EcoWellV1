@@ -4,7 +4,7 @@
 const kConsentVersion = '2026-12';
 
 /// TODO(before release): fill in the real date.
-const kPolicyLastUpdated = '[date]';
+const kPolicyLastUpdated = '[1/12/26]';
 
 const kPolicyTitle = 'EcoWell Terms of Use and Privacy Policy';
 

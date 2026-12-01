@@ -7,7 +7,7 @@ publish_to: 'none'
 
 # versionName+versionCode on Android. Raise the build number for every APK
 # published on GitHub Releases (the in-app update check compares versions).
-version: 1.1.0+6
+version: 1.2.0+7
 
 environment:
   sdk: ^3.11.0
