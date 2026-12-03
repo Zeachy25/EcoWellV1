@@ -9,6 +9,7 @@ import '../../../shared/widgets/background_pattern.dart';
 import '../../../shared/widgets/consent_checkbox_field.dart';
 import '../data/auth_repository.dart';
 import '../data/consent_repository.dart';
+import '../domain/person_name.dart';
 import 'widgets/auth_form_widgets.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -20,7 +21,10 @@ class RegisterScreen extends ConsumerStatefulWidget {
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
+  final _first = TextEditingController();
+  final _last = TextEditingController();
+  final _middle = TextEditingController();
+  String _suffix = '';
   final _email = TextEditingController();
   final _birthdateText = TextEditingController();
   final _password = TextEditingController();
@@ -35,12 +39,32 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   void dispose() {
-    _name.dispose();
+    _first.dispose();
+    _last.dispose();
+    _middle.dispose();
     _email.dispose();
     _birthdateText.dispose();
     _password.dispose();
     _confirm.dispose();
     super.dispose();
+  }
+
+  PersonName get _personName => PersonName(
+    first: _first.text,
+    middleInitial: _middle.text,
+    last: _last.text,
+    suffix: _suffix,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // The "Your name on EcoWell" preview follows the typing.
+    for (final c in [_first, _last, _middle]) {
+      c.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   Future<void> _pickBirthdate() async {
@@ -61,7 +85,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           .signUp(
             email: _email.text.trim(),
             password: _password.text,
-            fullName: _name.text.trim(),
+            name: _personName,
             birthdate: _birthdate!,
             consentA: _consent?.community ?? false,
             aiConsent: _consent?.ai ?? false,
@@ -123,15 +147,106 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               key: _formKey,
               child: Column(
                 children: [
-                  TextFormField(
-                    controller: _name,
-                    textCapitalization: TextCapitalization.words,
-                    style: fieldTextStyle,
-                    decoration: authInputDecoration(context, 'Full name'),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Enter your name'
-                        : null,
+                  // First and last name side by side.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _first,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.givenName],
+                          style: fieldTextStyle,
+                          decoration: authInputDecoration(
+                            context,
+                            'First name',
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Enter your first name'
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _last,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.familyName],
+                          style: fieldTextStyle,
+                          decoration: authInputDecoration(context, 'Last name'),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Enter your last name'
+                              : null,
+                        ),
+                      ),
+                    ],
                   ),
+                  gap,
+                  // Middle initial (optional) and suffix side by side.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _middle,
+                          textCapitalization: TextCapitalization.characters,
+                          maxLength: 2,
+                          style: fieldTextStyle,
+                          decoration: authInputDecoration(
+                            context,
+                            'Middle initial (optional)',
+                          ).copyWith(counterText: ''),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _suffix,
+                          style: fieldTextStyle,
+                          decoration: authInputDecoration(context, 'Suffix'),
+                          items: [
+                            for (final s in PersonName.suffixes)
+                              DropdownMenuItem(
+                                value: s,
+                                child: Text(s.isEmpty ? 'None' : s),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _suffix = v ?? ''),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_personName.full.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.eco.accent.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(
+                              text: 'Your name on EcoWell: ',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            TextSpan(text: _personName.full),
+                          ],
+                        ),
+                        style: TextStyle(
+                          fontSize: Responsive.fontSize(context, 13),
+                          color: context.eco.accent,
+                        ),
+                      ),
+                    ),
+                  ],
                   gap,
                   TextFormField(
                     controller: _email,

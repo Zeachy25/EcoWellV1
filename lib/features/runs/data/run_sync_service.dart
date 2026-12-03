@@ -66,18 +66,24 @@ class RunSyncService {
     await _store.markSynced(run.id);
   }
 
+  /// Tries the full row first, then without moving time, then also without
+  /// the save-screen details. PGRST204 = a column is missing: the server
+  /// has an older runs table (supabase/runs.sql not re-run). Uploading the
+  /// run without those columns beats never uploading it.
   Future<void> _insert(RunRecord run) async {
-    try {
-      await _client.from('runs').insert(run.toInsertJson());
-    } on PostgrestException catch (e) {
-      // PGRST204 = a column is missing: the server still has the runs
-      // table from before the save screen (supabase/runs.sql not re-run).
-      // Upload the run without its title/notes rather than never.
-      if (e.code != 'PGRST204') rethrow;
-      logDebug('Run sync: runs table lacks detail columns; re-run runs.sql');
-      await _client
-          .from('runs')
-          .insert(run.toInsertJson(includeDetails: false));
+    final attempts = [
+      run.toInsertJson(),
+      run.toInsertJson(includeMoving: false),
+      run.toInsertJson(includeMoving: false, includeDetails: false),
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      try {
+        await _client.from('runs').insert(attempts[i]);
+        return;
+      } on PostgrestException catch (e) {
+        if (e.code != 'PGRST204' || i == attempts.length - 1) rethrow;
+        logDebug('Run sync: runs table lacks a column; re-run runs.sql');
+      }
     }
   }
 }

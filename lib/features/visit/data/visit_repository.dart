@@ -8,6 +8,8 @@ import '../../../core/offline/json_cache.dart';
 import '../../map/domain/green_space.dart';
 import '../domain/queued_visit.dart';
 import '../domain/visit_models.dart';
+import '../domain/visit_timing.dart';
+import 'finish_visit_call.dart';
 import 'offline_visit_store.dart';
 import 'visit_sync_service.dart';
 
@@ -35,19 +37,30 @@ class VisitRepository {
   String? get _uid => _client.auth.currentUser?.id;
 
   /// Resumes the user's open visit at this place, or starts a new one.
-  /// An open visit at a DIFFERENT place is marked abandoned first.
+  /// Its time in nature only begins at the Start tap ([markStarted]).
+  ///
+  /// An open visit at a DIFFERENT place, or one left open for longer than
+  /// [visitMaxAge], is marked abandoned first. An open visit whose first
+  /// answers were never given restarts now: it used to keep the time it was
+  /// first opened, so the clock could start at 30 minutes.
   Future<ActiveVisit> startOrResume(GreenSpace space) async {
     final uid = _uid;
+    final start = DateTime.now();
 
     // A visit opened offline stays open on the phone until it is synced.
     if (uid != null) {
       final queued = await _store.active(uid);
       if (queued != null) {
-        if (queued.placeId == space.id) {
+        if (_canResume(queued.placeId, queued.entryTime, space)) {
+          if (queued.preAnswers == null) {
+            await _store.setEntryTime(queued.id, start);
+            return ActiveVisit(id: queued.id, entryTime: start, hasPre: false);
+          }
           return ActiveVisit(
             id: queued.id,
             entryTime: queued.entryTime,
-            hasPre: queued.preAnswers != null,
+            hasPre: true,
+            preAnswers: queued.preAnswers,
           );
         }
         await _store.abandon(queued.id);
@@ -59,56 +72,73 @@ class VisitRepository {
 
     if (_connectivity.isOnline) {
       try {
-        return await _startOnline(space);
+        return await _startOnline(space, start);
       } catch (e) {
         logDebug('Start visit online failed, recording offline: $e');
       }
     }
-    return _startOffline(space);
+    return _startOffline(space, start);
   }
 
-  Future<ActiveVisit> _startOnline(GreenSpace space) async {
-    final placeId = space.id;
+  /// An open visit is resumed only at the same place and while it is not
+  /// stale.
+  static bool _canResume(String placeId, DateTime entry, GreenSpace space) =>
+      placeId == space.id && !isStaleVisit(entry: entry, now: DateTime.now());
+
+  Future<ActiveVisit> _startOnline(GreenSpace space, DateTime start) async {
     final existing = await _client
         .from('visits')
         .select('id, place_id, entry_time')
         .eq('status', 'in_progress')
         .maybeSingle();
 
-    final String visitId;
-    final DateTime entryTime;
-
-    if (existing != null && existing['place_id'] == placeId) {
-      visitId = existing['id'] as String;
-      entryTime = DateTime.parse(existing['entry_time'] as String);
-    } else {
-      if (existing != null) {
-        await abandonVisit(existing['id'] as String);
+    if (existing != null) {
+      final id = existing['id'] as String;
+      final entry = DateTime.parse(existing['entry_time'] as String).toLocal();
+      if (_canResume(existing['place_id'] as String, entry, space)) {
+        final pre = await _client
+            .from('assessments')
+            .select('q1, q2, q3, q4')
+            .eq('visit_id', id)
+            .eq('type', 'pre')
+            .maybeSingle();
+        if (pre != null) {
+          return ActiveVisit(
+            id: id,
+            entryTime: entry,
+            hasPre: true,
+            preAnswers: [
+              for (final q in const ['q1', 'q2', 'q3', 'q4'])
+                (pre[q] as num?)?.toInt() ?? 0,
+            ],
+          );
+        }
+        await _client
+            .from('visits')
+            .update({'entry_time': start.toUtc().toIso8601String()})
+            .eq('id', id);
+        return ActiveVisit(id: id, entryTime: start, hasPre: false);
       }
-      final created = await _client
-          .from('visits')
-          .insert({'user_id': _uid, 'place_id': placeId})
-          .select('id, entry_time')
-          .single();
-      visitId = created['id'] as String;
-      entryTime = DateTime.parse(created['entry_time'] as String);
+      await abandonVisit(id);
     }
 
-    final pre = await _client
-        .from('assessments')
+    final created = await _client
+        .from('visits')
+        .insert({
+          'user_id': _uid,
+          'place_id': space.id,
+          'entry_time': start.toUtc().toIso8601String(),
+        })
         .select('id')
-        .eq('visit_id', visitId)
-        .eq('type', 'pre')
-        .maybeSingle();
-
+        .single();
     return ActiveVisit(
-      id: visitId,
-      entryTime: entryTime.toLocal(),
-      hasPre: pre != null,
+      id: created['id'] as String,
+      entryTime: start,
+      hasPre: false,
     );
   }
 
-  Future<ActiveVisit> _startOffline(GreenSpace space) async {
+  Future<ActiveVisit> _startOffline(GreenSpace space, DateTime start) async {
     final uid = _uid;
     if (uid == null) {
       throw StateError('Sign in to start a visit.');
@@ -117,12 +147,26 @@ class VisitRepository {
       userId: uid,
       placeId: space.id,
       placeName: space.name,
+      entryTime: start,
     );
     return ActiveVisit(
       id: queued.id,
       entryTime: queued.entryTime,
       hasPre: queued.preAnswers != null,
     );
+  }
+
+  /// The user tapped Start: the visit's time in nature begins at [time].
+  /// A failure here is not fatal, the finish sends the start time again.
+  Future<void> markStarted(String visitId, DateTime time) async {
+    if (await _store.find(visitId) != null) {
+      await _store.setEntryTime(visitId, time);
+      return;
+    }
+    await _client
+        .from('visits')
+        .update({'entry_time': time.toUtc().toIso8601String()})
+        .eq('id', visitId);
   }
 
   /// Saves the "before" PSS-4 answers (4 numbers, 0-4 each).
@@ -143,7 +187,8 @@ class VisitRepository {
     });
   }
 
-  /// Saves the "after" answers + Quiet Score and closes the visit.
+  /// Saves the "after" answers + Quiet Score and closes the visit: it ran
+  /// from [entryTime] (Start) to [exitTime] (End visit).
   ///
   /// Online this is one atomic database call (`finish_visit`). Offline the
   /// answers are queued, a locally calculated result is returned at once and
@@ -151,25 +196,26 @@ class VisitRepository {
   Future<VisitResult> finishVisit(
     String visitId,
     List<int> answers,
-    int quietRating,
-  ) async {
+    int quietRating, {
+    required DateTime exitTime,
+    DateTime? entryTime,
+  }) async {
     final queued = await _store.find(visitId);
     if (queued == null) {
-      final res = await _client.rpc(
-        'finish_visit',
-        params: {
-          'p_visit_id': visitId,
-          'p_q1': answers[0],
-          'p_q2': answers[1],
-          'p_q3': answers[2],
-          'p_q4': answers[3],
-          'p_quiet_rating': quietRating,
-        },
+      return VisitResult.fromJson(
+        await callFinishVisit(
+          _client,
+          visitId: visitId,
+          answers: answers,
+          quietRating: quietRating,
+          exitTime: exitTime,
+          entryTime: entryTime,
+        ),
       );
-      return VisitResult.fromJson(Map<String, dynamic>.from(res as Map));
     }
+    if (entryTime != null) await _store.setEntryTime(visitId, entryTime);
 
-    await _store.finish(visitId, answers, quietRating);
+    await _store.finish(visitId, answers, quietRating, exitTime: exitTime);
     final finished = await _store.find(visitId) ?? queued;
 
     if (_connectivity.isOnline) {

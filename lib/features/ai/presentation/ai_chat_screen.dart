@@ -28,7 +28,10 @@ import 'ai_assets.dart';
 
 /// Full-screen conversation with the EcoWell AI coach.
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key});
+  const AiChatScreen({super.key, this.initialMessage});
+
+  /// Sent once when the chat opens, e.g. a question from the app tour.
+  final String? initialMessage;
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -44,9 +47,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(_showAiNoticeOnce()),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
+  }
+
+  /// The one-time notice first, then the question the chat was opened with.
+  Future<void> _start() async {
+    await _showAiNoticeOnce();
+    final message = widget.initialMessage;
+    if (message != null && mounted) await _send(message);
   }
 
   /// First time the assistant opens with Consent B on: a short notice of
@@ -208,11 +216,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     };
   }
 
+  /// The list is built from the bottom up (reverse), so the newest message
+  /// is at offset 0. It stays above the keyboard on its own; this only
+  /// brings it back when the user had scrolled up.
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
+        0,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
@@ -267,6 +278,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ? _EmptyChat(prompts: _quickPrompts, onPrompt: _send)
                 : ListView.builder(
                     controller: _scroll,
+                    // Bottom-up like a messaging app: when the keyboard
+                    // opens and the list gets shorter, the newest messages
+                    // stay in view instead of sliding under the keyboard.
+                    reverse: true,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.fromLTRB(
@@ -276,7 +291,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       16,
                     ),
                     itemCount: chat.messages.length + (chat.sending ? 1 : 0),
-                    itemBuilder: (context, index) {
+                    itemBuilder: (context, reversedIndex) {
+                      // Index 0 is the bottom of the list (the newest).
+                      final total =
+                          chat.messages.length + (chat.sending ? 1 : 0);
+                      final index = total - 1 - reversedIndex;
                       if (index == chat.messages.length) {
                         return const _TypingBubble();
                       }

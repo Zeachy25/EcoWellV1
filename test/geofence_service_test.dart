@@ -124,4 +124,31 @@ void main() {
     await feed(_inside);
     expect(events, isEmpty);
   });
+
+  test('events carry the arrival and the moment of leaving', () async {
+    await feed(_inside);
+    expect(events.single.time, DateTime(2026, 11, 28, 9));
+
+    now = now.add(const Duration(minutes: 40));
+    await feed(_outside); // first fix outside: the real departure
+    now = now.add(const Duration(seconds: 6));
+    await feed(_outside);
+    expect(events.last.type, GeofenceEventType.exited);
+    expect(events.last.time, DateTime(2026, 11, 28, 9, 40));
+  });
+
+  test('coming back after leaving reports a return', () async {
+    await feed(_inside);
+    await feed(_outside);
+    now = now.add(const Duration(seconds: 6));
+    await feed(_outside);
+    now = now.add(const Duration(minutes: 2));
+    await feed(_inside);
+    await feed(_inside);
+    expect(events.map((e) => e.type), [
+      GeofenceEventType.entered,
+      GeofenceEventType.exited,
+      GeofenceEventType.returned,
+    ]);
+  });
 }

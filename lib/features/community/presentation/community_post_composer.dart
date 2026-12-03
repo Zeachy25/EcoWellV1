@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
@@ -262,7 +263,7 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
       _message(e.message);
     } catch (e) {
       logDebug('Create community content error: $e');
-      _message('Could not share. Check your connection and try again.');
+      _message(friendlyError(e, action: 'share'));
     } finally {
       if (mounted) setState(() => _posting = false);
     }

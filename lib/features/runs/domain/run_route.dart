@@ -6,11 +6,27 @@ import 'run_models.dart';
 /// each point with how far and how long into the run it is.
 ///
 /// Both are scaled to the run's saved totals, so the numbers here always
-/// end exactly on the Distance and Time shown elsewhere. That matters for
-/// time: the GPS clock keeps going during a pause, the run's timer does
-/// not, so raw timestamps would add the paused minutes.
+/// end exactly on the Distance and the moving time behind the average pace.
+///
+/// A stop (see [isStop]: a pause, standing still, an app restart) adds
+/// neither time nor distance. Without that, a pause in km 3 was spread
+/// over every split and made them all look slower.
 class RunTimeline {
   RunTimeline._(this.points, this.meters, this.seconds);
+
+  /// Fixes come every ~5 s while moving; only a longer gap can be a stop.
+  static const gapLimit = Duration(seconds: 20);
+
+  /// Slower than any walk (1.8 km/h).
+  static const stopSpeedMps = 0.5;
+
+  /// True when going [meters] in [gap] means the user stopped: a long gap
+  /// with hardly any movement. A long gap with real movement (sparse GPS
+  /// while walking) still counts.
+  static bool isStop(double meters, Duration gap) {
+    if (gap <= gapLimit) return false;
+    return meters / (gap.inMilliseconds / 1000) < stopSpeedMps;
+  }
 
   /// Builds the timeline, or null when the run has fewer than 2 points.
   static RunTimeline? of(RunRecord record) {
@@ -18,21 +34,26 @@ class RunTimeline {
     if (path.length < 2) return null;
 
     final rawMeters = <double>[0];
+    final rawSeconds = <double>[0];
     for (var i = 1; i < path.length; i++) {
       final a = path[i - 1];
       final b = path[i];
-      rawMeters.add(rawMeters.last + metersBetween(a.lat, a.lng, b.lat, b.lng));
+      final gap = b.time.difference(a.time);
+      final step = metersBetween(a.lat, a.lng, b.lat, b.lng);
+      final stop = isStop(step, gap) || gap.isNegative;
+      rawMeters.add(rawMeters.last + (stop ? 0 : step));
+      rawSeconds.add(rawSeconds.last + (stop ? 0 : gap.inMilliseconds / 1000));
     }
-    final start = path.first.time;
-    final rawSeconds = [
-      for (final p in path) p.time.difference(start).inMilliseconds / 1000,
-    ];
 
+    final moving = record.movingSeconds;
+    final targetSeconds = moving != null && moving > 0
+        ? moving
+        : record.durationSeconds;
     final meterScale = rawMeters.last > 0
         ? record.distanceMeters / rawMeters.last
         : 0.0;
     final secondScale = rawSeconds.last > 0
-        ? record.durationSeconds / rawSeconds.last
+        ? targetSeconds / rawSeconds.last
         : 0.0;
 
     return RunTimeline._(
@@ -47,7 +68,8 @@ class RunTimeline {
   /// Metres from the start at each point (last = the run's distance).
   final List<double> meters;
 
-  /// Seconds from the start at each point (last = the run's time).
+  /// Moving seconds from the start at each point (last = the run's moving
+  /// time, or its total time for runs saved before moving time existed).
   final List<double> seconds;
 
   double get totalMeters => meters.last;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/status_bar.dart';
 import '../data/community_repository.dart';
@@ -98,7 +99,7 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       logDebug('Create My Day error: $error');
-      _showMessage('Could not share. Check your connection and try again.');
+      _showMessage(friendlyError(error, action: 'share your My Day'));
     } finally {
       if (mounted) setState(() => _sharing = false);
     }

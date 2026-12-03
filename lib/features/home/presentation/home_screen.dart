@@ -26,11 +26,13 @@ import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../map/domain/place_search.dart';
 import '../../reviews/domain/place_review.dart';
+import '../../stress/presentation/stress_reminder_card.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
 import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
 import '../../weather/presentation/weather_card.dart';
 import '../data/greeting_welcome_storage.dart';
+import '../data/home_greeting_status.dart';
 import '../data/name_clip.dart';
 import '../data/profile_providers.dart';
 import 'active_visit_card.dart';
@@ -65,6 +67,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // Static, so it survives this screen being rebuilt when the user navigates
   // away and back inside the app. It resets only when the app process restarts.
   static bool _greetedThisLaunch = false;
+
+  /// The real profile is loaded and complete (see [isProfileReady]).
+  bool _profileReady = false;
+
+  /// Waits for Home to show again before greeting (see [_speakGreeting]).
+  Timer? _greetRetry;
   // Which broken streak we already checked this session, so the saved flag
   // is not re-read on every rebuild. Identified by the last visit's time.
   int? _lostCheckedMarker;
@@ -130,6 +138,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _voice.dispose();
     _searchDebounce?.cancel();
     _ensureRetryTimer?.cancel();
+    _greetRetry?.cancel();
     homeSearchQuery.removeListener(_onSearchChanged);
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -199,36 +208,74 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     });
   }
 
+  /// Prepares the greeting (the name clip may take a few seconds), then
+  /// plays it only while Home is showing. If another screen covers Home by
+  /// then, it waits and plays when Home is back, and the one-time "Welcome"
+  /// clip is only used when it is actually heard.
   Future<void> _speakGreeting() async {
     final name = _latestName.trim();
-    if (name.isEmpty || !mounted) return;
-    final uid = _userId;
-    await GreetingWelcomeStorage.seedFromAccount(uid, _latestCreatedAt);
-    final isFirstGreeting = await GreetingWelcomeStorage.shouldPlayWelcome(uid);
-    final closingAsset = isFirstGreeting
-        ? AudioAssets.welcome
-        : AudioAssets.welcomeBack;
-    final clips = ref.read(nameClipProvider);
+    if (name.isEmpty || !_profileReady || !mounted) return;
+    if (homeGreetingBusy.value) return;
+    homeGreetingBusy.value = true;
+    try {
+      final uid = _userId;
+      final clips = ref.read(nameClipProvider);
 
-    String? namePath;
-    if (uid.isNotEmpty) {
-      namePath = await clips.cachedPath(uid, name);
-      if (namePath == null && ref.read(isOnlineProvider)) {
-        try {
-          await clips.ensure(uid, name).timeout(const Duration(seconds: 5));
-          namePath = await clips.cachedPath(uid, name);
-        } catch (e) {
-          // The greeting plays without the name; the next greeting retries.
-          logDebug('Name clip not ready for the greeting: $e');
+      String? namePath;
+      if (uid.isNotEmpty) {
+        namePath = await clips.cachedPath(uid, name);
+        if (namePath == null && ref.read(isOnlineProvider)) {
+          try {
+            await clips.ensure(uid, name).timeout(const Duration(seconds: 5));
+            namePath = await clips.cachedPath(uid, name);
+          } catch (e) {
+            // The greeting plays without the name; the next greeting retries.
+            logDebug('Name clip not ready for the greeting: $e');
+          }
         }
       }
+      if (!mounted) return;
+      if (!_homeShowing()) {
+        _greetWhenHomeShows();
+        return;
+      }
+
+      await GreetingWelcomeStorage.seedFromAccount(uid, _latestCreatedAt);
+      final isFirstGreeting = await GreetingWelcomeStorage.shouldPlayWelcome(
+        uid,
+      );
+      if (!mounted) return;
+      await _voice.playSequence([
+        VoiceClip.asset(AudioAssets.greetingFor(_dayPeriod())),
+        if (namePath != null) VoiceClip.file(namePath),
+        VoiceClip.asset(isFirstGreeting
+            ? AudioAssets.welcome
+            : AudioAssets.welcomeBack),
+      ]);
+    } finally {
+      homeGreetingBusy.value = false;
     }
-    if (!mounted) return;
-    await _voice.playSequence([
-      VoiceClip.asset(AudioAssets.greetingFor(_dayPeriod())),
-      if (namePath != null) VoiceClip.file(namePath),
-      VoiceClip.asset(closingAsset),
-    ]);
+  }
+
+  /// True when no other screen or pop-up covers Home.
+  bool _homeShowing() => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// Checks every second (for up to 2 minutes) until Home shows again, then
+  /// plays the greeting.
+  void _greetWhenHomeShows() {
+    _greetRetry?.cancel();
+    var tries = 0;
+    _greetRetry = Timer.periodic(const Duration(seconds: 1), (timer) {
+      tries++;
+      if (!mounted || tries > 120) {
+        timer.cancel();
+        return;
+      }
+      if (_homeShowing()) {
+        timer.cancel();
+        unawaited(_speakGreeting());
+      }
+    });
   }
 
   /// A live streak opens the celebration pop-up. An ended or empty streak
@@ -367,7 +414,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // --- function: unchanged ---
     ref.listen<AsyncValue<Map<String, dynamic>>>(profileProvider, (_, next) {
       next.whenData((p) {
-        if (p['birthdate'] == null || p['consented_at'] == null) {
+        // Not for the stand-in profile used when loading failed: it has no
+        // birthdate or consent even for a finished account.
+        if (needsCompleteProfile(p)) {
           context.go('/complete-profile', extra: p['birthdate'] == null);
         }
       });
@@ -382,6 +431,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final p = profile.hasValue ? profile.value : null;
     final name = p == null ? '' : '${p['full_name']}';
     final userId = p?['id'] as String? ?? '';
+    final avatarUrl = (p?['avatar_url'] as String?)?.trim() ?? '';
     final rawCreatedAt = p?['created_at'];
     DateTime? createdAt;
     if (rawCreatedAt is String) {
@@ -447,10 +497,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       );
     }
 
-    // First open of the app: greet as soon as the name has loaded.
+    // First open of the app: greet once the real, complete profile has
+    // loaded. Not before Complete Profile, and not on the stand-in profile,
+    // so a new user's one-time "Welcome" clip is not used up too early.
     _latestName = name;
     _latestCreatedAt = createdAt;
-    if (_kAutoGreeting && !_greetedThisLaunch && name.trim().isNotEmpty) {
+    _profileReady = p != null && isProfileReady(p);
+    if (_kAutoGreeting &&
+        _profileReady &&
+        !_greetedThisLaunch &&
+        name.trim().isNotEmpty) {
       _greetedThisLaunch = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _speakGreeting());
     }
@@ -472,8 +528,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     // Banner size, used to decide how much green sits behind it.
     final pad = Responsive.horizontalPadding(context) + 2;
-    final bannerH =
-        (MediaQuery.sizeOf(context).width - pad * 2) * HeroBanner.aspect;
+    final bannerH = HeroBanner.heightFor(context);
     final searching = _query.trim().isNotEmpty;
 
     void retry() {
@@ -623,6 +678,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               ),
                             ),
                           SizedBox(height: Responsive.size(context, 12)),
+                          StressReminderCard(
+                            ready: dashData != null,
+                            lastVisit: lastVisit,
+                            padding: _pad(context),
+                          ),
                           Padding(
                             padding: _pad(context),
                             child: const WeatherCard(),
@@ -660,6 +720,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 child: _Header(
                   key: _headerKey,
                   name: name,
+                  avatarUrl: avatarUrl,
                   onSpeak: _speakGreeting,
                   onProfile: userId.isEmpty
                       ? null

@@ -42,12 +42,14 @@ class OfflineVisitStore {
     return Future.wait(rows.map(_fromRow));
   }
 
-  /// Opens a visit at [placeId], keeping any open visit at another place by
-  /// marking it abandoned (the server does the same for online visits).
+  /// Opens a visit at [placeId] that began at [entryTime], keeping any open
+  /// visit at another place by marking it abandoned (the server does the
+  /// same for online visits).
   Future<QueuedVisit> start({
     required String userId,
     required String placeId,
     required String placeName,
+    required DateTime entryTime,
   }) async {
     final open = await active(userId);
     if (open != null) {
@@ -59,7 +61,7 @@ class OfflineVisitStore {
       userId: userId,
       placeId: placeId,
       placeName: placeName,
-      entryTime: DateTime.now(),
+      entryTime: entryTime,
       status: QueuedVisitStatus.inProgress,
     );
     await _table.insert(await _toRow(visit));
@@ -71,10 +73,23 @@ class OfflineVisitStore {
     {'pre_answers': await _cipher.encrypt(_encodeAnswers(answers))},
   );
 
-  Future<void> finish(String id, List<int> answers, int quietRating) async {
+  /// The visit's start: Start was tapped, or a visit that never got its
+  /// first answers was opened again.
+  Future<void> setEntryTime(String id, DateTime entryTime) => _table.update(
+    id,
+    {'entry_time': entryTime.toUtc().millisecondsSinceEpoch},
+  );
+
+  Future<void> finish(
+    String id,
+    List<int> answers,
+    int quietRating, {
+    required DateTime exitTime,
+  }) async {
     return _table.update(id, {
       'post_answers': await _cipher.encrypt(_encodeAnswers(answers)),
       'quiet_rating': quietRating,
+      'exit_time': exitTime.toUtc().millisecondsSinceEpoch,
       'status': QueuedVisitStatus.pendingSync.name,
     });
   }
@@ -95,6 +110,7 @@ class OfflineVisitStore {
     'place_name': v.placeName,
     'server_visit_id': v.serverVisitId,
     'entry_time': v.entryTime.toUtc().millisecondsSinceEpoch,
+    'exit_time': v.exitTime?.toUtc().millisecondsSinceEpoch,
     'pre_answers': v.preAnswers == null
         ? null
         : await _cipher.encrypt(_encodeAnswers(v.preAnswers!)),
@@ -116,6 +132,13 @@ class OfflineVisitStore {
       row['entry_time'] as int,
       isUtc: true,
     ).toLocal(),
+    exitTime: switch (row['exit_time']) {
+      final int ms => DateTime.fromMillisecondsSinceEpoch(
+        ms,
+        isUtc: true,
+      ).toLocal(),
+      _ => null,
+    },
     preAnswers: _decodeAnswers(
       await _cipher.decryptOrNull(row['pre_answers'] as String?),
     ),

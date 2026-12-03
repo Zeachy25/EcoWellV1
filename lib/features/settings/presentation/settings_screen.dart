@@ -17,11 +17,21 @@ import '../../auth/data/auth_repository.dart';
 import '../../auth/data/consent_repository.dart';
 import '../../geofence/data/geofence_providers.dart';
 import '../../reminders/data/reminder_scheduler.dart';
+import '../../tutorial/data/tour_request.dart';
+import '../../tutorial/data/tutorial_storage.dart';
 
 /// Settings (plan 10.8): account, reminders, AI consent, privacy, help,
 /// app version, log out and delete account. Opened from the Home top bar.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
+
+  /// Clears the "seen" flags, goes back to Home, and starts the tour.
+  Future<void> _replayTour(BuildContext context, WidgetRef ref) async {
+    await TutorialStorage.reset();
+    if (!context.mounted) return;
+    ref.read(tourRequestProvider.notifier).request();
+    context.pop();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,6 +56,12 @@ class SettingsScreen extends ConsumerWidget {
           const _CommunityConsentTile(),
           const _AiConsentTile(),
           const _Header('Privacy and help'),
+          ListTile(
+            leading: const Icon(Icons.tour_outlined),
+            title: const Text('Show app tour again'),
+            subtitle: const Text('EcoWell AI shows you around, plus the tips'),
+            onTap: () => _replayTour(context, ref),
+          ),
           ListTile(
             leading: const Icon(Icons.policy_outlined),
             title: const Text('Privacy policy and terms'),

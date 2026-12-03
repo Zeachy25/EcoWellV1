@@ -15,6 +15,8 @@ import '../../community/domain/community_models.dart';
 import '../../community/presentation/share_sheet.dart';
 import '../../reviews/domain/place_review.dart';
 import '../../reviews/presentation/place_reviews_section.dart';
+import '../../tutorial/data/tutorial_storage.dart';
+import '../../tutorial/presentation/ai_guide.dart';
 import '../domain/geo_utils.dart';
 import '../domain/green_space.dart';
 
@@ -42,6 +44,9 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
   /// Replaced to reload the reviews after a visit.
   Key _reviewsKey = UniqueKey();
 
+  /// The Check in button, highlighted by the first-time tip.
+  final _checkInKey = GlobalKey();
+
   CommunityRepository get _community => ref.read(communityRepositoryProvider);
 
   PlaceSocial get _social =>
@@ -51,6 +56,31 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
   void initState() {
     super.initState();
     _loadSocial();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowTip());
+  }
+
+  /// The first place a user opens: EcoWell AI points at Check in.
+  Future<void> _maybeShowTip() async {
+    if (await TutorialStorage.isDone(TutorialStorage.placeTip)) return;
+    await TutorialStorage.markDone(TutorialStorage.placeTip);
+    // Let the sheet or page finish opening, then bring the button into view.
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final target = _checkInKey.currentContext;
+    if (!mounted || target == null || !target.mounted) return;
+    await Scrollable.ensureVisible(
+      target,
+      alignment: 0.7,
+      duration: const Duration(milliseconds: 300),
+    );
+    if (!mounted) return;
+    await AiGuide.tip(
+      context,
+      target: _checkInKey,
+      text:
+          "Tap **Check in to review** when you're here. If you're already at "
+          "this place, your visit starts. If not, I'll give you directions "
+          'first.',
+    );
   }
 
   Future<void> _loadSocial() async {
@@ -207,7 +237,14 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
 
     return ListView(
       controller: widget.scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      // The app draws behind Android's navigation buttons, so add their
+      // height or the Check in button ends up under them.
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8,
+        16,
+        32 + MediaQuery.viewPaddingOf(context).bottom,
+      ),
       children: [
         Semantics(
           button: hasPhoto,
@@ -247,7 +284,13 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
         const SizedBox(height: 10),
         PlaceReviewsSection(key: _reviewsKey, space: space),
         const SizedBox(height: 22),
-        _CheckInButton(checking: _checkingLocation, onPressed: _startCheckIn),
+        KeyedSubtree(
+          key: _checkInKey,
+          child: _CheckInButton(
+            checking: _checkingLocation,
+            onPressed: _startCheckIn,
+          ),
+        ),
         const SizedBox(height: 22),
         _InfoCard(
           category: space.categoryLabel,

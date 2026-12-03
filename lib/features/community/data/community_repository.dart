@@ -577,6 +577,44 @@ class CommunityRepository {
         );
   }
 
+  /// Hearts on My Day (supabase/notifications.sql). Returns the ids you
+  /// hearted and, for your own My Days, how many hearts each has.
+  Future<({Set<String> mine, Map<String, int> counts})> fetchMyDayHearts(
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return (mine: <String>{}, counts: <String, int>{});
+    final rows = await _client
+        .from('my_day_likes')
+        .select('my_day_id, user_id')
+        .inFilter('my_day_id', ids);
+    final mine = <String>{};
+    final counts = <String, int>{};
+    for (final r in rows) {
+      final id = '${r['my_day_id']}';
+      if (r['user_id'] == currentUserId) mine.add(id);
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return (mine: mine, counts: counts);
+  }
+
+  Future<void> setMyDayHeart(String myDayId, bool on) async {
+    if (on) {
+      await _client
+          .from('my_day_likes')
+          .upsert(
+            {'my_day_id': myDayId, 'user_id': currentUserId},
+            onConflict: 'my_day_id,user_id',
+            ignoreDuplicates: true,
+          );
+    } else {
+      await _client
+          .from('my_day_likes')
+          .delete()
+          .eq('my_day_id', myDayId)
+          .eq('user_id', currentUserId);
+    }
+  }
+
   Future<void> deleteMyDay(MyDayItem item) async {
     await _client.from('my_days').delete().eq('id', item.id);
     try {

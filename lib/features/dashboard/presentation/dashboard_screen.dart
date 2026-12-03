@@ -11,6 +11,8 @@ import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../home/presentation/streak_status.dart';
 import '../../runs/data/run_repository.dart';
 import '../../runs/presentation/run_list_tile.dart';
+import '../../stress/data/stress_repository.dart';
+import '../../stress/presentation/stress_over_time.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/dashboard_models.dart';
 import 'dashboard_card.dart';
@@ -22,7 +24,9 @@ class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   Future<void> _refresh(WidgetRef ref) async {
-    ref.invalidate(dashboardProvider);
+    ref
+      ..invalidate(dashboardProvider)
+      ..invalidate(stressChecksProvider);
     try {
       await ref.read(dashboardProvider.future);
     } catch (_) {
@@ -78,7 +82,7 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _Content extends StatelessWidget {
+class _Content extends ConsumerWidget {
   const _Content({required this.data});
 
   final DashboardData data;
@@ -101,7 +105,8 @@ class _Content extends StatelessWidget {
       : formatDuration(data.totalMinutes * 60.0);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {    final stressChecks = ref.watch(stressChecksProvider).value ?? const [];
+
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
@@ -183,19 +188,12 @@ class _Content extends StatelessWidget {
               DashboardCard(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Center(
-                        child: Text(
-                          'Stress change by visit',
-                          style: TextStyle(
-                            fontFamily: 'serif',
-                            fontSize: 20,
-                            color: context.eco.textPrimary,
-                          ),
-                        ),
-                      ),
+                  child: YourStressCard(
+                    checks: stressChecks,
+                    visits: data.recent,
+                    byVisit: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                       const SizedBox(height: 4),
                       Text(
                         chartValues.isEmpty
@@ -232,7 +230,8 @@ class _Content extends StatelessWidget {
                         )
                       else
                         ReductionChart(values: chartValues),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

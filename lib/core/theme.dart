@@ -37,6 +37,11 @@ ThemeData _buildTheme(
       filled: true,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     ),
+    // Messages float above the bottom bar instead of pushing the + button
+    // up (Flutter's default fixed SnackBar moves the docked button).
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(52),

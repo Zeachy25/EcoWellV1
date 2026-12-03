@@ -93,7 +93,6 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     var continued = false;
     await _pump(
       tester,
@@ -110,6 +109,8 @@ void main() {
     expect(find.textContaining('dropped by 4 points'), findsOneWidget);
     await tester.tap(find.text('Continue'));
     expect(continued, isTrue);
+    // Disposed here: a tear-down runs after the check for open handles.
+    semantics.dispose();
   });
 
   testWidgets('a rise in stress is worded gently and offers support', (

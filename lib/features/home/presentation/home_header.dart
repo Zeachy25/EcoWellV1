@@ -4,15 +4,28 @@ part of 'home_screen.dart';
 
 class _Header extends StatelessWidget {
   final String name;
+
+  /// The profile picture; empty shows the first letter instead.
+  final String avatarUrl;
   final VoidCallback? onProfile;
   final VoidCallback? onSpeak;
 
   const _Header({
     super.key,
     required this.name,
+    this.avatarUrl = '',
     required this.onProfile,
     this.onSpeak,
   });
+
+  static Widget _initialText(BuildContext context, String initial) => Text(
+    initial,
+    style: TextStyle(
+      color: const Color(0xFF143D2B),
+      fontWeight: FontWeight.w800,
+      fontSize: Responsive.fontSize(context, 16),
+    ),
+  );
 
   static String _greeting() {
     final h = DateTime.now().hour;
@@ -91,14 +104,21 @@ class _Header extends StatelessWidget {
                         border: Border.all(color: Colors.white, width: 1.5),
                       ),
                       alignment: Alignment.center,
-                      child: Text(
-                        initial,
-                        style: TextStyle(
-                          color: const Color(0xFF143D2B),
-                          fontWeight: FontWeight.w800,
-                          fontSize: Responsive.fontSize(context, 16),
-                        ),
-                      ),
+                      clipBehavior: Clip.antiAlias,
+                      // The profile picture, or the first letter while it
+                      // loads, if it fails, or when there is none.
+                      child: avatarUrl.isEmpty
+                          ? _initialText(context, initial)
+                          : CachedNetworkImage(
+                              imageUrl: avatarUrl,
+                              width: Responsive.size(context, 38),
+                              height: Responsive.size(context, 38),
+                              fit: BoxFit.cover,
+                              placeholder: (context, _) =>
+                                  _initialText(context, initial),
+                              errorWidget: (context, _, _) =>
+                                  _initialText(context, initial),
+                            ),
                     ),
                   ),
                 ),

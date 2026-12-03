@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
@@ -433,12 +434,12 @@ class _ReviewEditorPageState extends State<_ReviewEditorPage> {
     try {
       await widget.save(input);
       if (mounted) Navigator.of(context).pop(input);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not update your review. Check your connection.'),
+        SnackBar(
+          content: Text(friendlyError(e, action: 'update your review')),
         ),
       );
     }

@@ -17,12 +17,15 @@ import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../../shared/widgets/offline_note.dart';
 import '../../../shared/widgets/underline_tabs.dart';
 import '../data/community_repository.dart';
+import '../data/follow_live.dart';
 import '../data/user_profile_repository.dart';
 import '../domain/community_models.dart';
+import '../domain/follow_list_entry.dart';
 import '../domain/user_profile.dart';
 import 'edit_profile_sheet.dart';
 import 'post_actions.dart';
 import 'post_card.dart';
+import 'profile_photo_actions.dart';
 import 'user_avatar.dart';
 
 part 'user_profile_widgets.dart';
@@ -65,10 +68,56 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
 
   CommunityRepository get _repo => ref.read(communityRepositoryProvider);
 
+  /// Refreshes the follower / following counts when they change.
+  FollowsWatcher? _follows;
+
+  /// This person's active My Day (only for you and people you follow),
+  /// shown as a ring around the profile picture.
+  MyDayStory? _story;
+
+  late final ProfilePhotoActions _photos = ProfilePhotoActions(
+    context,
+    ref,
+    onChanged: () {
+      if (!mounted) return;
+      ref.invalidate(userProfileProvider(widget.userId));
+      _loadStory();
+    },
+  );
+
+  Future<void> _loadStory() async {
+    try {
+      final stories = await _repo.fetchMyDayStories();
+      if (!mounted) return;
+      MyDayStory? mine;
+      for (final s in stories) {
+        if (s.userId == widget.userId) mine = s;
+      }
+      setState(() => _story = mine);
+    } catch (e) {
+      logDebug('Profile My Day check failed: $e');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _loadPosts();
+    _loadStory();
+    _follows = FollowsWatcher(widget.userId, () {
+      if (mounted) ref.invalidate(userProfileProvider(widget.userId));
+    });
+  }
+
+  @override
+  void dispose() {
+    _follows?.close();
+    super.dispose();
+  }
+
+  void _openFollows(UserProfile p, FollowListKind kind) {
+    final tab = kind == FollowListKind.following ? '?tab=following' : '';
+    context.push('/u/${p.id}/follows$tab', extra: p.name);
   }
 
   Future<void> _loadPosts() async {
@@ -291,6 +340,15 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
               onEdit: () => _editProfile(profile),
               onHelp: () => showCrisisContactsSheet(context),
               onFollow: () => _toggleFollow(profile),
+              onFollowers: () =>
+                  _openFollows(profile, FollowListKind.followers),
+              onFollowing: () =>
+                  _openFollows(profile, FollowListKind.following),
+              hasMyDay: _story != null && _story!.items.isNotEmpty,
+              onAvatar: () =>
+                  _photos.avatarTapped(profile, isMe: isMe, story: _story),
+              onCover: () => _photos.coverTapped(profile),
+              onCoverMenu: () => _photos.coverMenu(profile),
             ),
             if (offlineMessage != null)
               OfflineNote(

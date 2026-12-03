@@ -17,6 +17,14 @@ Run these in the Supabase SQL Editor, in this order. Each one is safe to run aga
 | 7 | `ai.sql` | AI chat history and the daily AI limit |
 | 8 | `replace_green_spaces.sql` | `get_green_spaces` |
 | 9 | `privacy_ai.sql` | AI consent, AI visit summaries, sign-up trigger, view privacy fix |
+| 10 | `explore.sql` | Comment likes, `get_comments` with like counts, `get_trending_places` (Explore) |
+| 11 | `place_reviews.sql` | Place reviews and quiet ratings |
+| 12 | `activity_posts.sql` | Run and visit posts, `quiet_level` in the feed |
+| 13 | `consents.sql` | Consent A (Community) and B (AI), checked on the server |
+| 14 | `follow_lists.sql` | Followers / Following lists, Remove follower, live follower counts (Realtime) |
+| 15 | `name_parts.sql` | First name, middle initial, last name and suffix from sign-up (replaces `handle_new_user`) |
+| 16 | `stress_checks.sql` | Check my stress: anytime PSS-4 checks, private to each user |
+| 17 | `notifications.sql` | Hearts on My Day, and notifications for hearts, comments and follows (Activity under the bell, live) |
 
 `privacy_ai.sql` is needed by the Settings screen, the sign-up AI checkbox and the visit summary.
 

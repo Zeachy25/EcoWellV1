@@ -314,6 +314,8 @@ class _Panel extends StatelessWidget {
     final rows = [
       ('Distance', '${formatKm(record.distanceMeters)} km'),
       ('Time', formatTimer(record.durationSeconds)),
+      if (record.shownMovingSeconds case final moving?)
+        ('Moving time', formatTimer(moving)),
       // Always shown; "–" when the run is too short (under 10 m) for a pace.
       ('Average pace', pace == null ? '–' : '${formatPace(pace)} /km'),
     ];

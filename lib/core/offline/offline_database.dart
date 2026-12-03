@@ -21,7 +21,7 @@ class OfflineDatabase {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'ecowell.db'),
-      version: 3,
+      version: 4,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE cache_entries (
@@ -47,6 +47,7 @@ class OfflineDatabase {
         ''');
         await db.execute(_offlineRunsSql);
         await _addRunDetailColumns(db);
+        await _addTimingColumns(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) {
@@ -54,6 +55,9 @@ class OfflineDatabase {
         }
         if (oldVersion < 3) {
           await _addRunDetailColumns(db);
+        }
+        if (oldVersion < 4) {
+          await _addTimingColumns(db);
         }
       },
     );
@@ -85,6 +89,14 @@ class OfflineDatabase {
     ]) {
       await db.execute('ALTER TABLE offline_runs ADD COLUMN $column');
     }
+  }
+
+  /// Version 4: a run's moving time, and when an offline visit really
+  /// ended (the user left the place or tapped End visit), so syncing it
+  /// later does not make the visit longer.
+  static Future<void> _addTimingColumns(Database db) async {
+    await db.execute('ALTER TABLE offline_runs ADD COLUMN moving_s INTEGER');
+    await db.execute('ALTER TABLE offline_visits ADD COLUMN exit_time INTEGER');
   }
 
   /// Removes everything. Called when a different concern needs a clean slate

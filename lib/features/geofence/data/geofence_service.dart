@@ -8,16 +8,27 @@ import '../../../core/services/location_service.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
 
-enum GeofenceEventType { entered, exited }
+enum GeofenceEventType {
+  entered,
+  exited,
+
+  /// Back inside the place of the open visit after an [exited] event: the
+  /// user only stepped out, the visit goes on.
+  returned,
+}
 
 /// How hard the GPS works. [precise] near a place or while something needs
 /// exact positions (a visit, a Quick Run, directions); [saving] otherwise.
 enum GeofencePower { precise, saving }
 
 class GeofenceEvent {
-  const GeofenceEvent(this.type, this.space);
+  const GeofenceEvent(this.type, this.space, this.time);
   final GeofenceEventType type;
   final GreenSpace space;
+
+  /// When it happened: the arrival, or the moment the user was first
+  /// outside (an exit is only reported a few seconds later).
+  final DateTime time;
 }
 
 /// Watches the user's position and tells the app when they ENTER a green
@@ -237,17 +248,14 @@ class GeofenceService {
 
       if (hasBoundary) {
         if (distance == 0) {
-          if (_activePlaceId == s.id) {
-            _outsideSince = null;
-            _exitEmitted = false;
-          }
+          if (_activePlaceId == s.id) _backInside(s, now);
 
           final readyToTrigger =
               _activePlaceId == null && !_triggered.contains(s.id);
           if (readyToTrigger) {
             _triggered.add(s.id);
             _activePlaceId = s.id;
-            _controller.add(GeofenceEvent(GeofenceEventType.entered, s));
+            _controller.add(GeofenceEvent(GeofenceEventType.entered, s, now));
           }
         } else {
           if (distance > _exitDistance) {
@@ -259,7 +267,9 @@ class GeofenceService {
               if (!_exitEmitted &&
                   now.difference(_outsideSince!) >= _exitDwell) {
                 _exitEmitted = true;
-                _controller.add(GeofenceEvent(GeofenceEventType.exited, s));
+                _controller.add(
+                  GeofenceEvent(GeofenceEventType.exited, s, _outsideSince!),
+                );
               }
             }
           }
@@ -274,10 +284,7 @@ class GeofenceService {
         // Inside (or right at the edge)
         final since = _insideSince.putIfAbsent(s.id, () => now);
 
-        if (_activePlaceId == s.id) {
-          _outsideSince = null;
-          _exitEmitted = false;
-        }
+        if (_activePlaceId == s.id) _backInside(s, now);
 
         final readyToTrigger =
             _activePlaceId == null &&
@@ -286,7 +293,7 @@ class GeofenceService {
         if (readyToTrigger) {
           _triggered.add(s.id);
           _activePlaceId = s.id;
-          _controller.add(GeofenceEvent(GeofenceEventType.entered, s));
+          _controller.add(GeofenceEvent(GeofenceEventType.entered, s, since));
         }
       } else if (d > _exitDistance) {
         // Clearly outside
@@ -297,7 +304,9 @@ class GeofenceService {
           _outsideSince ??= now;
           if (!_exitEmitted && now.difference(_outsideSince!) >= _exitDwell) {
             _exitEmitted = true;
-            _controller.add(GeofenceEvent(GeofenceEventType.exited, s));
+            _controller.add(
+              GeofenceEvent(GeofenceEventType.exited, s, _outsideSince!),
+            );
           }
         }
       }
@@ -306,6 +315,16 @@ class GeofenceService {
 
     _nearestMeters = nearest;
     _applyPower();
+  }
+
+  /// Inside the open visit's place again. After a reported exit, tells the
+  /// app the user came back, so the departure no longer counts.
+  void _backInside(GreenSpace s, DateTime now) {
+    if (_exitEmitted) {
+      _controller.add(GeofenceEvent(GeofenceEventType.returned, s, now));
+    }
+    _outsideSince = null;
+    _exitEmitted = false;
   }
 
   /// Feeds one GPS fix in, as the position stream would.

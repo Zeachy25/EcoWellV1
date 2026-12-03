@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/legal.dart';
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
@@ -37,9 +38,7 @@ Future<bool> ensureCommunityConsent(BuildContext context, WidgetRef ref) async {
     logDebug('Could not turn on Consent A: $e');
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not save. Check your connection and try again.'),
-        ),
+        SnackBar(content: Text(friendlyError(e, action: 'save'))),
       );
     }
     return false;

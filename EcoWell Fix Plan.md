@@ -304,7 +304,7 @@ In `geofence_service.dart`:
 | FR-01 Register and log in | Built | None. |
 | FR-02 GIS navigation | Built | The paper says Google Maps API. The app shows the map with Google Maps and routes with OpenRouteService. Update the paper. |
 | FR-03 Geofencing | Built | Battery fix in 7.1. |
-| FR-04 PSS-4 and score | Built | The scoring function `finish_visit` is not in the repo (Phase 2). |
+| FR-04 PSS-4 and score | Built | `finish_visit` is now in the repo (`supabase/visit_times.sql`, which also takes the real arrival and departure times). |
 | FR-05 Dashboard | Built (Nov 28) | Weekly and monthly trends added (TrendsCard). Average by place type is still missing. |
 | FR-06 Streak | Built | None. |
 | FR-07 Quiet Score | Built | None. |

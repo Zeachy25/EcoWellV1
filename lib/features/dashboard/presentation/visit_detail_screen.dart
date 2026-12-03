@@ -11,6 +11,7 @@ import '../../community/domain/post_attachment.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../visit/domain/stress_band.dart';
+import '../data/visit_place_times.dart';
 import '../domain/dashboard_models.dart';
 
 /// One finished green space visit, opened from Recent visits: where and
@@ -431,22 +432,40 @@ class _ScoreBar extends StatelessWidget {
   }
 }
 
-class _TimelineCard extends StatelessWidget {
+/// Arrived (geofence), Start, time in nature, End visit, Left (geofence).
+/// The time in nature runs from Start to End visit; arriving and leaving
+/// are shown with hollow dots.
+class _TimelineCard extends ConsumerWidget {
   const _TimelineCard({required this.visit});
 
   final VisitRecord visit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final eco = context.eco;
     final d = visit.duration;
     final exit = visit.exitTime;
+    final id = visit.visitId;
+    final place = id == null
+        ? null
+        : ref.watch(visitPlaceTimesProvider(id)).value;
+    final arrived = place?.arrived;
+    final departed = place?.departed;
     final rows = [
-      (AppColors.mintGreen, 'Arrived and checked in', formatTime(visit.entryTime)),
+      if (arrived != null)
+        (AppColors.mintGreen, 'Arrived at the place', formatTime(arrived), true),
+      (AppColors.mintGreen, 'Started visit', formatTime(visit.entryTime), false),
       if (d != null)
-        (AppColors.jade, 'Time in nature', formatDuration(d.inSeconds.toDouble())),
+        (
+          AppColors.jade,
+          'Time in nature',
+          formatDuration(d.inSeconds.toDouble()),
+          false,
+        ),
       if (exit != null)
-        (AppColors.forestDark, 'Finished check-out', formatTime(exit)),
+        (AppColors.forestDark, 'Ended visit', formatTime(exit), false),
+      if (departed != null)
+        (AppColors.forestDark, 'Left the place', formatTime(departed), true),
     ];
     return _Card(
       child: Column(
@@ -466,16 +485,25 @@ class _TimelineCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    margin: const EdgeInsets.only(left: 6, right: 14),
-                    decoration: BoxDecoration(
-                      color: context.isDarkMode && row.$1 == AppColors.forestDark
+                  Builder(
+                    builder: (context) {
+                      final color =
+                          context.isDarkMode && row.$1 == AppColors.forestDark
                           ? eco.textSecondary
-                          : row.$1,
-                      shape: BoxShape.circle,
-                    ),
+                          : row.$1;
+                      return Container(
+                        width: 12,
+                        height: 12,
+                        margin: const EdgeInsets.only(left: 6, right: 14),
+                        decoration: BoxDecoration(
+                          color: row.$4 ? null : color,
+                          border: row.$4
+                              ? Border.all(color: color, width: 2)
+                              : null,
+                          shape: BoxShape.circle,
+                        ),
+                      );
+                    },
                   ),
                   Expanded(
                     child: Text(
@@ -490,6 +518,14 @@ class _TimelineCard extends StatelessWidget {
                 ],
               ),
             ),
+          if (arrived != null || departed != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Arriving and leaving come from your location. Time in nature '
+              'runs from Start to End visit.',
+              style: TextStyle(fontSize: 12, color: eco.textSecondary),
+            ),
+          ],
         ],
       ),
     );

@@ -25,7 +25,10 @@ import '../../weather/data/weather_providers.dart';
 import '../data/offline_visit_store.dart';
 import '../data/visit_providers.dart';
 import '../data/visit_repository.dart';
+import '../data/visit_sync_service.dart';
+import '../data/visit_times_store.dart';
 import '../domain/visit_models.dart';
+import '../domain/visit_timing.dart';
 import 'pss_questionnaire.dart';
 import 'visit_active_view.dart';
 import 'visit_baseline_view.dart';
@@ -66,6 +69,10 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
 
   /// Whole minutes at the place, kept when the visit is finished.
   int _visitMinutes = 0;
+
+  /// When the visit ended: the End visit tap. The time in nature runs from
+  /// the Start tap to this moment.
+  DateTime? _endTime;
 
   /// The server confirmed a higher streak: the completion screen celebrates.
   bool _streakGrew = false;
@@ -109,18 +116,41 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
 
   Future<void> _start() async {
     setState(() => _step = _Step.loading);
+    final repo = _repo;
+    final times = ref.read(visitTimesStoreProvider);
     try {
-      final v = await _repo.startOrResume(widget.space);
+      final v = await repo.startOrResume(widget.space);
+      // Start already tapped on this visit (the app was closed meanwhile)?
+      final startedAt = v.hasPre ? await times.startedAt(v.id) : null;
       if (!mounted) return;
       ref.read(geofenceServiceProvider).setActivePlace(widget.space.id);
       ref
           .read(geofenceServiceProvider)
           .clearManualNavigationTarget(widget.space.id, visitStarted: true);
-      setState(() {
-        _visit = v;
-        _step = v.hasPre ? _Step.active : _Step.pre;
-      });
-      if (v.hasPre) _startTimer();
+      if (startedAt != null) {
+        // The clock goes on from the Start tap.
+        setState(() {
+          _visit = v.startedAt(startedAt);
+          _step = _Step.active;
+        });
+        _startTimer();
+      } else if (v.hasPre && v.preAnswers != null) {
+        // Answered the first questions but never tapped Start.
+        setState(() {
+          _visit = v;
+          _preAnswers = v.preAnswers;
+          _step = _Step.baseline;
+        });
+      } else if (v.hasPre) {
+        // Answers not known here: start the clock now.
+        setState(() => _visit = v);
+        _beginVisit();
+      } else {
+        setState(() {
+          _visit = v;
+          _step = _Step.pre;
+        });
+      }
     } catch (e) {
       logDebug('Start visit error: $e');
       if (mounted) setState(() => _step = _Step.error);
@@ -137,6 +167,39 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     tick();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) tick();
+    });
+  }
+
+  /// Start: the time in nature begins now. Saved on the phone (so a
+  /// reopened visit continues its clock) and on the visit itself.
+  void _beginVisit() {
+    final now = DateTime.now();
+    final visit = _visit!.startedAt(now);
+    unawaited(ref.read(visitTimesStoreProvider).markStarted(visit.id, now));
+    unawaited(
+      _repo.markStarted(visit.id, now).catchError((Object e) {
+        // The finish sends the start time again.
+        logDebug('Could not save the visit start yet: $e');
+      }),
+    );
+    setState(() {
+      _visit = visit;
+      _step = _Step.active;
+    });
+    _startTimer();
+  }
+
+  /// End visit: the time in nature stops now. The after-visit questions and
+  /// the review do not count.
+  void _endVisit() {
+    final entry = _visit!.entryTime;
+    final end = visitEndTime(entry: entry, endTapped: DateTime.now());
+    _timer?.cancel();
+    setState(() {
+      _endTime = end;
+      _elapsed = end.difference(entry);
+      _visitMinutes = _elapsed.inMinutes;
+      _step = _Step.post;
     });
   }
 
@@ -203,15 +266,41 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     final geofence = ref.read(geofenceServiceProvider);
     final reminders = ref.read(reminderSchedulerProvider);
     final reviews = ref.read(reviewRepositoryProvider);
+    final times = ref.read(visitTimesStoreProvider);
+    final sync = ref.read(visitSyncServiceProvider);
+    final repo = _repo;
     final placeId = widget.space.id;
     final visitId = _visit!.id;
+    final entryTime = _visit!.entryTime;
+    final exitTime =
+        _endTime ?? visitEndTime(entry: entryTime, endTapped: DateTime.now());
     try {
       final prevStreak = await _previousStreak();
       // A visit started offline has a phone-only id, never a server one.
       final startedOffline = await store.find(visitId) != null;
-      final r = await _repo.finishVisit(visitId, _postAnswers!, quietLevel);
+      final r = await repo.finishVisit(
+        visitId,
+        _postAnswers!,
+        quietLevel,
+        entryTime: entryTime,
+        exitTime: exitTime,
+      );
       _timer?.cancel();
-      _visitMinutes = _elapsed.inMinutes;
+      _visitMinutes = exitTime.difference(entryTime).inMinutes;
+      // Keep when the user arrived (and left, if they already did) for
+      // the visit's details; a later departure is added by the shell.
+      unawaited(
+        times
+            .keepPlaceTimes(
+              visitId: visitId,
+              placeId: placeId,
+              entry: entryTime,
+              end: exitTime,
+            )
+            .then((_) => sync.sendPlaceTimes())
+            .catchError((Object e) => logDebug('Visit place times: $e')),
+      );
+      unawaited(times.clearStarted(visitId));
       // Still on the phone? Then the result is local and the queue will
       // upload the visit when the connection returns.
       final pending = await store.find(visitId) != null;
@@ -294,7 +383,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       placeName: widget.space.name,
       preScore: r.preScore,
       postScore: r.postScore,
-      minutes: DateTime.now().difference(_visit!.entryTime).inMinutes,
+      minutes: _visitMinutes,
       quietRating: rating,
       weather: w == null
           ? null
@@ -328,8 +417,11 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
     if (confirmed != true || !mounted) return;
     final container = ProviderScope.containerOf(context, listen: false);
     final geofence = ref.read(geofenceServiceProvider);
+    final times = ref.read(visitTimesStoreProvider);
     try {
       await _repo.abandonVisit(_visit!.id);
+      unawaited(times.clear(widget.space.id));
+      unawaited(times.clearStarted(_visit!.id));
       geofence.onVisitClosed();
       container.invalidate(activeVisitProvider);
       if (mounted) context.pop();
@@ -431,17 +523,14 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
         return VisitBaselineView(
           placeName: widget.space.name,
           preAnswers: _preAnswers!,
-          onStart: () {
-            setState(() => _step = _Step.active);
-            _startTimer();
-          },
+          onStart: _beginVisit,
         );
 
       case _Step.active:
         return VisitActiveView(
           placeName: widget.space.name,
           elapsed: _formatElapsed(_elapsed),
-          onEnd: () => setState(() => _step = _Step.post),
+          onEnd: _endVisit,
           onCancel: _cancelVisit,
         );
 

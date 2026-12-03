@@ -66,6 +66,17 @@ alter table public.runs add constraint runs_text_lengths
   );
 
 -- ---------------------------------------------------------------------------
+-- Moving time: the part of duration_s the user was moving. The average pace
+-- (avg_pace_s_per_km) is distance over moving time, so standing still does
+-- not slow it down. Older runs leave it null (their pace used duration_s).
+-- ---------------------------------------------------------------------------
+alter table public.runs add column if not exists moving_s integer;
+
+alter table public.runs drop constraint if exists runs_moving_range;
+alter table public.runs add constraint runs_moving_range
+  check (moving_s is null or (moving_s >= 0 and moving_s <= duration_s));
+
+-- ---------------------------------------------------------------------------
 -- Optional cleanup: the old guided "Quick Run" activity is no longer used
 -- (the app now records real walks/runs). Only run this if the activities
 -- table still has a quick_run row. Never touches activity_logs history.

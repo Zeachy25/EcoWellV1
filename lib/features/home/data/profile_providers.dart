@@ -3,6 +3,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config.dart';
 import '../../../core/offline/json_cache.dart';
 
+/// Set on the stand-in profile built from the sign-in account when neither
+/// the server nor the saved copy could be read. That stand-in has no
+/// birthdate or consent, which says nothing about the real profile.
+const profileFallbackKey = '_fallback';
+
+/// True for the stand-in profile (see [profileFallbackKey]).
+bool isFallbackProfile(Map<String, dynamic> profile) =>
+    profile[profileFallbackKey] == true;
+
+/// True only when the real profile is missing the birthdate or consent, so
+/// the user must finish it on the Complete Profile screen.
+bool needsCompleteProfile(Map<String, dynamic> profile) =>
+    !isFallbackProfile(profile) &&
+    (profile['birthdate'] == null || profile['consented_at'] == null);
+
+/// True when the real profile is complete: the greeting, location and the
+/// tour can start.
+bool isProfileReady(Map<String, dynamic> profile) =>
+    !isFallbackProfile(profile) &&
+    profile['birthdate'] != null &&
+    profile['consented_at'] != null;
+
 /// The signed-in user's profile row. Call ref.invalidate(profileProvider)
 /// after something changes it (for example after finishing a visit).
 ///
@@ -42,6 +64,7 @@ final profileProvider = FutureProvider.autoDispose<Map<String, dynamic>>(
           'streak_count': 0,
           'birthdate': null,
           'consented_at': null,
+          profileFallbackKey: true,
         };
       }
       rethrow;

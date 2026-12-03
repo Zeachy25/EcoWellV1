@@ -8,6 +8,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/logger.dart';
 import '../../../core/services/location_service.dart';
 import '../../geofence/data/geofence_providers.dart';
+import '../domain/run_clock.dart';
 import '../domain/run_models.dart';
 import 'run_repository.dart';
 
@@ -69,6 +70,18 @@ class RunRecorder {
   final List<RunPoint> _points = [];
   DateTime? _lastMovementAt;
 
+  /// Elapsed and moving time, counted from the wall clock.
+  RunClock _clock = RunClock();
+
+  /// Set after a pause or an app restart: the next fix starts a new
+  /// segment. Where the user went in the meantime is unknown, so the jump
+  /// to it adds no distance (it used to add distance without any time,
+  /// which made the pace look faster).
+  bool _breakSegment = false;
+
+  /// The user counts as moving until this moment.
+  DateTime? get _movingUntil => _lastMovementAt?.add(movingGrace);
+
   /// Points to the checkpoint row so `finish` / `discard` can update it.
   String? _activeId;
 
@@ -101,11 +114,21 @@ class RunRecorder {
     _points
       ..clear()
       ..addAll(record.path);
+    // The time the app was closed is not counted (like a pause), and the
+    // first new fix starts a new segment. A checkpoint from before moving
+    // time was saved counts as all moving.
+    final moving = record.movingSeconds ?? record.durationSeconds;
+    _clock = RunClock(
+      elapsedMs: record.durationSeconds * Duration.millisecondsPerSecond,
+      movingMs: moving * Duration.millisecondsPerSecond,
+    );
+    _breakSegment = record.path.isNotEmpty;
     state.value = RunState(
       phase: RunPhase.recording,
       type: record.type,
       startedAt: record.startedAt,
       elapsedSeconds: record.durationSeconds,
+      movingSeconds: moving,
       distanceMeters: record.distanceMeters,
       path: List<RunPoint>.unmodifiable(_points),
     );
@@ -117,12 +140,13 @@ class RunRecorder {
   void pause() {
     final s = state.value;
     if (s.phase != RunPhase.recording) return;
+    _clock.stop(DateTime.now(), movingUntil: _movingUntil);
     state.value = RunState(
       phase: RunPhase.paused,
       type: s.type,
       startedAt: s.startedAt,
-      elapsedSeconds: s.elapsedSeconds,
-      movingSeconds: s.movingSeconds,
+      elapsedSeconds: _clock.elapsedSeconds,
+      movingSeconds: _clock.movingSeconds,
       distanceMeters: s.distanceMeters,
       path: s.path,
       lastPosition: s.lastPosition,
@@ -136,6 +160,9 @@ class RunRecorder {
   void resumePaused() {
     final s = state.value;
     if (s.phase != RunPhase.paused) return;
+    _breakSegment = _points.isNotEmpty;
+    // Movement before the pause must not count after it.
+    _lastMovementAt = null;
     state.value = RunState(
       phase: RunPhase.recording,
       type: s.type,
@@ -152,8 +179,16 @@ class RunRecorder {
   /// The run so far, without stopping anything. The save screen shows it
   /// while the recorder stays paused, so "Resume" can still continue.
   RunRecord snapshot() {
-    final s = state.value;
     final now = DateTime.now();
+    if (state.value.phase == RunPhase.recording) {
+      _clock.advance(now, movingUntil: _movingUntil);
+      state.value = _copyWith(
+        state.value,
+        elapsedSeconds: _clock.elapsedSeconds,
+        movingSeconds: _clock.movingSeconds,
+      );
+    }
+    final s = state.value;
     return RunRecord(
       id: _activeId ?? newRunId(),
       userId: '',
@@ -162,6 +197,7 @@ class RunRecorder {
       endedAt: now,
       distanceMeters: s.distanceMeters,
       durationSeconds: s.elapsedSeconds,
+      movingSeconds: s.movingSeconds,
       path: List<RunPoint>.of(_points),
     );
   }
@@ -195,6 +231,22 @@ class RunRecorder {
     state.dispose();
   }
 
+  /// Starts recording without GPS or timers, for tests.
+  @visibleForTesting
+  void beginForTest(RunActivityType type) {
+    _reset();
+    _activeId = newRunId();
+    state.value = RunState(
+      phase: RunPhase.recording,
+      type: type,
+      startedAt: DateTime.now(),
+    );
+  }
+
+  /// Feeds one GPS fix in, as the position stream would.
+  @visibleForTesting
+  void handlePositionForTest(Position p) => _onPosition(p);
+
   // ---- GPS ---------------------------------------------------------------
 
   void _listen() {
@@ -224,6 +276,7 @@ class RunRecorder {
   }
 
   void _startTimers() {
+    _clock.start(DateTime.now());
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     _checkpointTimer ??= Timer.periodic(
       const Duration(seconds: 30),
@@ -245,6 +298,20 @@ class RunRecorder {
     }
 
     final time = p.timestamp.toLocal();
+
+    if (_breakSegment) {
+      _breakSegment = false;
+      if (_points.isNotEmpty) {
+        // First fix after a pause or restart: a new segment, no distance.
+        _points.add(RunPoint(lat: p.latitude, lng: p.longitude, time: time));
+        state.value = _copyWith(
+          s,
+          path: List<RunPoint>.unmodifiable(_points),
+          lastPosition: latLng,
+        );
+        return;
+      }
+    }
 
     if (_points.isNotEmpty) {
       final last = _points.last;
@@ -293,14 +360,11 @@ class RunRecorder {
   void _onTick() {
     final s = state.value;
     if (s.phase != RunPhase.recording) return;
-    final now = DateTime.now();
-    final moving =
-        _lastMovementAt != null &&
-        now.difference(_lastMovementAt!) < movingGrace;
+    _clock.advance(DateTime.now(), movingUntil: _movingUntil);
     state.value = _copyWith(
       s,
-      elapsedSeconds: s.elapsedSeconds + 1,
-      movingSeconds: s.movingSeconds + (moving ? 1 : 0),
+      elapsedSeconds: _clock.elapsedSeconds,
+      movingSeconds: _clock.movingSeconds,
     );
   }
 
@@ -317,6 +381,7 @@ class RunRecorder {
         endedAt: DateTime.now(),
         distanceMeters: s.distanceMeters,
         durationSeconds: s.elapsedSeconds,
+        movingSeconds: s.movingSeconds,
         path: List<RunPoint>.of(_points),
       ),
     );
@@ -335,6 +400,8 @@ class RunRecorder {
     _checkpointTimer = null;
     _points.clear();
     _lastMovementAt = null;
+    _clock = RunClock();
+    _breakSegment = false;
   }
 
   void _reset() {

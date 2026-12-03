@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../auth/domain/person_name.dart';
 import '../../home/data/profile_providers.dart';
 import '../data/user_profile_repository.dart';
 import '../domain/user_profile.dart';
@@ -39,7 +41,13 @@ class _EditProfileSheet extends ConsumerStatefulWidget {
 }
 
 class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
-  late final TextEditingController _name;
+  late final TextEditingController _first;
+  late final TextEditingController _last;
+  late final TextEditingController _middle;
+  String _suffix = '';
+
+  /// The user changed a name field: the saved parts no longer overwrite it.
+  bool _nameTouched = false;
   late final TextEditingController _bio;
   XFile? _avatarPick;
   XFile? _coverPick;
@@ -48,13 +56,41 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: widget.profile.name);
+    // A first guess from the full name, then the saved parts.
+    final guess = PersonName.fromFull(widget.profile.name);
+    _first = TextEditingController(text: guess.first);
+    _last = TextEditingController(text: guess.last);
+    _middle = TextEditingController(text: guess.middleInitial);
+    _suffix = PersonName.suffixes.contains(guess.suffix) ? guess.suffix : '';
     _bio = TextEditingController(text: widget.profile.bio ?? '');
+    _loadNameParts();
   }
+
+  Future<void> _loadNameParts() async {
+    final parts = await ref
+        .read(userProfileRepositoryProvider)
+        .fetchNameParts(widget.profile.name);
+    if (!mounted || _nameTouched) return;
+    setState(() {
+      _first.text = parts.first;
+      _last.text = parts.last;
+      _middle.text = parts.middleInitial;
+      _suffix = PersonName.suffixes.contains(parts.suffix) ? parts.suffix : '';
+    });
+  }
+
+  PersonName get _personName => PersonName(
+    first: _first.text,
+    middleInitial: _middle.text,
+    last: _last.text,
+    suffix: _suffix,
+  );
 
   @override
   void dispose() {
-    _name.dispose();
+    _first.dispose();
+    _last.dispose();
+    _middle.dispose();
     _bio.dispose();
     super.dispose();
   }
@@ -109,8 +145,9 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
   }
 
   Future<void> _save() async {
-    final name = _name.text.trim();
-    if (name.isEmpty || _saving) return;
+    final parts = _personName;
+    final name = parts.full;
+    if (_first.text.trim().isEmpty || _saving) return;
     setState(() => _saving = true);
     final bio = _bio.text.trim();
     try {
@@ -118,6 +155,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
           .read(userProfileRepositoryProvider)
           .saveProfile(
             name: name,
+            parts: parts,
             bio: bio.isEmpty ? null : bio,
             avatar: _avatarPick,
             cover: _coverPick,
@@ -130,10 +168,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       logDebug('Save profile error: $e');
-      _message(
-        'Could not save your profile. Check your connection and try '
-        'again.',
-      );
+      _message(friendlyError(e, action: 'save your profile'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -141,7 +176,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final nameOk = _name.text.trim().isNotEmpty;
+    final nameOk = _first.text.trim().isNotEmpty;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -266,18 +301,90 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
             ),
             SizedBox(height: Responsive.size(context, 42)),
 
-            // ── Name ──
-            TextField(
-              controller: _name,
-              maxLength: 60,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                counterText: '',
-                isDense: true,
-              ),
-              onChanged: (_) => setState(() {}),
+            // ── Name: first and last, then middle initial and suffix ──
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _first,
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'First name',
+                      counterText: '',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() => _nameTouched = true),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _last,
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Last name',
+                      counterText: '',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() => _nameTouched = true),
+                  ),
+                ),
+              ],
             ),
+            SizedBox(height: Responsive.size(context, 10)),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _middle,
+                    maxLength: 2,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Middle initial (optional)',
+                      counterText: '',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() => _nameTouched = true),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('suffix|$_suffix'),
+                    initialValue: _suffix,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Suffix',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final s in PersonName.suffixes)
+                        DropdownMenuItem(
+                          value: s,
+                          child: Text(s.isEmpty ? 'None' : s),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() {
+                      _suffix = v ?? '';
+                      _nameTouched = true;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            if (_personName.full.isNotEmpty) ...[
+              SizedBox(height: Responsive.size(context, 8)),
+              Text(
+                'Shown as: ${_personName.full}',
+                style: TextStyle(
+                  fontSize: Responsive.fontSize(context, 12.5),
+                  fontWeight: FontWeight.w700,
+                  color: context.eco.accent,
+                ),
+              ),
+            ],
             SizedBox(height: Responsive.size(context, 14)),
 
             // ── Bio ──

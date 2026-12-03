@@ -51,6 +51,12 @@ class _ProfileHeader extends StatelessWidget {
     required this.onEdit,
     required this.onHelp,
     required this.onFollow,
+    required this.onFollowers,
+    required this.onFollowing,
+    required this.onAvatar,
+    required this.onCover,
+    required this.onCoverMenu,
+    this.hasMyDay = false,
   });
 
   final UserProfile profile;
@@ -59,6 +65,20 @@ class _ProfileHeader extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onHelp;
   final VoidCallback onFollow;
+
+  /// Open the Followers / Following lists.
+  final VoidCallback onFollowers;
+  final VoidCallback onFollowing;
+
+  /// Tap on the profile picture (menu or full view, see
+  /// ProfilePhotoActions), on the cover (full view), and on the camera
+  /// button of your own cover (cover menu).
+  final VoidCallback onAvatar;
+  final VoidCallback onCover;
+  final VoidCallback onCoverMenu;
+
+  /// This person has an active My Day: a colored ring around the picture.
+  final bool hasMyDay;
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +107,9 @@ class _ProfileHeader extends StatelessWidget {
                   right: 0,
                   top: 0,
                   height: coverH,
-                  child: Container(
+                  child: GestureDetector(
+                    onTap: onCover,
+                    child: Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
                         colors: [Color(0xFF1B4D36), Color(0xFF38B289)],
@@ -103,6 +125,7 @@ class _ProfileHeader extends StatelessWidget {
                             errorWidget: (_, _, _) => const SizedBox.shrink(),
                           ),
                   ),
+                  ),
                 ),
                 // Fade the bottom of the cover into the page.
                 Positioned(
@@ -110,7 +133,9 @@ class _ProfileHeader extends StatelessWidget {
                   right: 0,
                   top: coverH - 110,
                   height: 110,
-                  child: DecoratedBox(
+                  // Only a look: taps go through to the cover.
+                  child: IgnorePointer(
+                    child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
@@ -121,6 +146,7 @@ class _ProfileHeader extends StatelessWidget {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 ),
                 // Back, change cover, more.
@@ -140,8 +166,8 @@ class _ProfileHeader extends StatelessWidget {
                       if (isMe) ...[
                         _OverlayButton(
                           icon: Icons.photo_camera_outlined,
-                          tooltip: 'Change cover photo',
-                          onTap: onEdit,
+                          tooltip: 'Cover photo',
+                          onTap: onCoverMenu,
                         ),
                         const SizedBox(width: 10),
                         PopupMenuButton<_MenuAction>(
@@ -186,25 +212,76 @@ class _ProfileHeader extends StatelessWidget {
                   ),
                 ),
                 // Profile picture overlapping the cover's bottom edge.
+                // A My Day shows as a colored ring; tap for the menu
+                // (yours) or the My Day / photo (someone else's).
                 Positioned(
                   left: pad,
                   bottom: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.mintGreen,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: eco.background,
-                      ),
-                      child: UserAvatar(
-                        name: profile.name,
-                        url: profile.avatarUrl,
-                        radius: avatarR,
+                  child: Semantics(
+                    button: true,
+                    label: isMe
+                        ? 'Profile picture options'
+                        : hasMyDay
+                        ? 'Open ${profile.name}\'s My Day'
+                        : 'See profile picture',
+                    child: GestureDetector(
+                      onTap: onAvatar,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            padding: EdgeInsets.all(hasMyDay ? 3.5 : 2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: hasMyDay ? null : AppColors.mintGreen,
+                              gradient: hasMyDay
+                                  ? const SweepGradient(
+                                      colors: [
+                                        Color(0xFF8DE2C8),
+                                        Color(0xFF38B289),
+                                        Color(0xFFFFB347),
+                                        Color(0xFF38B289),
+                                        Color(0xFF8DE2C8),
+                                      ],
+                                    )
+                                  : null,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: eco.background,
+                              ),
+                              child: UserAvatar(
+                                name: profile.name,
+                                url: profile.avatarUrl,
+                                radius: avatarR,
+                              ),
+                            ),
+                          ),
+                          if (isMe)
+                            Positioned(
+                              right: 4,
+                              bottom: 4,
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: eco.surface,
+                                  border: Border.all(
+                                    color: eco.background,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.photo_camera_outlined,
+                                  size: 18,
+                                  color: eco.textPrimary,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -287,12 +364,14 @@ class _ProfileHeader extends StatelessWidget {
                         value: profile.followerCount,
                         label: 'Followers',
                         one: 'Follower',
+                        onTap: onFollowers,
                       ),
                       VerticalDivider(width: 1, color: eco.cardBorder),
                       _Count(
                         value: profile.followingCount,
                         label: 'Following',
                         one: 'Following',
+                        onTap: onFollowing,
                       ),
                     ],
                   ),
@@ -378,7 +457,12 @@ class _MainButton extends StatelessWidget {
 
 /// "8 / Posts" in the counts row.
 class _Count extends StatelessWidget {
-  const _Count({required this.value, required this.label, required this.one});
+  const _Count({
+    required this.value,
+    required this.label,
+    required this.one,
+    this.onTap,
+  });
 
   final int value;
   final String label;
@@ -386,10 +470,12 @@ class _Count extends StatelessWidget {
   /// Label for exactly one ("1 Follower").
   final String one;
 
+  /// Opens the matching list (Followers / Following); null for Posts.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
+    final column = Column(
         children: [
           Text(
             formatCount(value),
@@ -404,11 +490,27 @@ class _Count extends StatelessWidget {
             value == 1 ? one : label,
             style: TextStyle(
               fontSize: Responsive.fontSize(context, 13),
-              color: context.eco.textSecondary,
+              color: onTap == null
+                  ? context.eco.textSecondary
+                  : context.eco.accent,
+              fontWeight: onTap == null ? null : FontWeight.w700,
             ),
           ),
         ],
-      ),
+      );
+    return Expanded(
+      child: onTap == null
+          ? column
+          : Semantics(
+              button: true,
+              label: '${formatCount(value)} ${value == 1 ? one : label}',
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(12),
+                child: column,
+              ),
+            ),
     );
   }
 }
