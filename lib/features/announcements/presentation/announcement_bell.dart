@@ -9,6 +9,7 @@ import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../notifications/data/notifications_controller.dart';
 import '../../notifications/presentation/activity_list.dart';
 import '../../notifications/presentation/open_notification.dart';
@@ -20,7 +21,10 @@ part 'announcement_list.dart';
 /// The bell on Home: Activity (hearts, comments, follows) and
 /// Announcements (admin posts and app updates) in one sheet.
 class AnnouncementBell extends ConsumerStatefulWidget {
-  const AnnouncementBell({super.key});
+  const AnnouncementBell({super.key, this.iconColor = Colors.white});
+
+  /// Bell colour: white on the photo, dark on the light top bar.
+  final Color iconColor;
 
   @override
   ConsumerState<AnnouncementBell> createState() => _AnnouncementBellState();
@@ -209,7 +213,7 @@ class _AnnouncementBellState extends ConsumerState<AnnouncementBell> {
     unawaited(ref.read(notificationsProvider.notifier).refresh());
     await _initialLoad;
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showEcoSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -612,8 +616,11 @@ class _AnnouncementBellState extends ConsumerState<AnnouncementBell> {
 
   @override
   Widget build(BuildContext context) {
+    // Count announcements only once their read state has loaded, so the
+    // badge never flashes every announcement as unread first.
     final unreadCount =
-        _unreadAnnouncements + ref.watch(notificationsProvider).unreadCount;
+        (_loading ? 0 : _unreadAnnouncements) +
+        ref.watch(notificationsProvider).unreadCount;
     return IconButton(
       tooltip: unreadCount == 0
           ? 'Notifications'
@@ -622,7 +629,7 @@ class _AnnouncementBellState extends ConsumerState<AnnouncementBell> {
       icon: Badge(
         isLabelVisible: unreadCount > 0,
         label: Text(unreadCount > 9 ? '9+' : '$unreadCount'),
-        child: const Icon(Icons.notifications_none, color: Colors.white),
+        child: Icon(Icons.notifications_none, color: widget.iconColor),
       ),
     );
   }

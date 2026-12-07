@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/utils/responsive.dart';
+import '../../../core/utils/responsive.dart';
 
 class ActiveVisitCard extends StatelessWidget {
   final String placeName;

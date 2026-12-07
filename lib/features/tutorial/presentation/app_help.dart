@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../ai/data/ai_consent_repository.dart';
 import '../../ai/presentation/ai_assets.dart';
 import '../../auth/data/consent_repository.dart';
@@ -52,7 +53,7 @@ Future<void> openAppHelp(
     return;
   }
 
-  final askAi = await showModalBottomSheet<int>(
+  final askAi = await showEcoSheet<int>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

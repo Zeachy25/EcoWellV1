@@ -47,6 +47,8 @@ class _StressOverTimeState extends State<StressOverTime> {
     final visitDays = visitDaysOf(widget.visits);
     final gap = visitDayGap(widget.checks, visitDays);
     final last = widget.checks.isEmpty ? null : widget.checks.first;
+    final from = DateTime.now().subtract(_range.duration);
+    final shownCount = points.where((p) => !p.at.isBefore(from)).length;
 
     final String insight;
     if (gap != null && gap >= 1) {
@@ -84,6 +86,17 @@ class _StressOverTimeState extends State<StressOverTime> {
           visitDays: visitDays,
           range: _range.duration,
         ),
+        if (shownCount < 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              shownCount == 0
+                  ? 'No scores in this period yet.'
+                  : 'One score so far. Check again tomorrow to see your line.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
+            ),
+          ),
         const SizedBox(height: 6),
         const StressChartLegend(),
         const SizedBox(height: 12),
@@ -120,27 +133,20 @@ class _StressOverTimeState extends State<StressOverTime> {
           ),
         ],
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(88, 44),
-                ),
-                onPressed: () => context.push('/stress-check'),
-                icon: const Icon(Icons.favorite_outline, size: 18),
-                label: const Text('Check my stress'),
-              ),
-            ),
-            if (widget.showHistoryLink) ...[
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: () => context.push('/stress-history'),
-                child: const Text('See history ›'),
-              ),
-            ],
-          ],
+        // Stacked, so the EcoWell AI chat head (bottom right) never
+        // covers "See history".
+        FilledButton.icon(
+          onPressed: () => context.push('/stress-check'),
+          icon: const Icon(Icons.favorite_outline, size: 18),
+          label: const Text('Check my stress'),
         ),
+        if (widget.showHistoryLink)
+          Center(
+            child: TextButton(
+              onPressed: () => context.push('/stress-history'),
+              child: const Text('See history ›'),
+            ),
+          ),
       ],
     );
   }

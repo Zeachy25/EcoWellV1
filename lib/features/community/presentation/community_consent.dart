@@ -6,6 +6,7 @@ import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../auth/data/consent_repository.dart';
 
 /// Before posting, commenting, liking or adding to My Day: true when
@@ -23,7 +24,7 @@ Future<bool> ensureCommunityConsent(BuildContext context, WidgetRef ref) async {
   if (state == null || state.community) return true;
   if (!context.mounted) return false;
 
-  final turnOn = await showModalBottomSheet<bool>(
+  final turnOn = await showEcoSheet<bool>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

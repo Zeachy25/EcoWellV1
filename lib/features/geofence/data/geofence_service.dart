@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../../core/logger.dart';
+import '../../../core/services/location_hub.dart';
 import '../../../core/services/location_service.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
@@ -38,10 +39,15 @@ class GeofenceEvent {
 /// On Android it runs as a foreground service (a small ongoing notification),
 /// so it keeps working while the app is minimized or the screen is off.
 class GeofenceService {
-  GeofenceService({required this.loadSpaces, DateTime Function()? clock})
-    : _now = clock ?? DateTime.now;
+  GeofenceService({
+    required this.loadSpaces,
+    DateTime Function()? clock,
+    LocationHub? hub,
+  }) : _now = clock ?? DateTime.now,
+       _hub = hub ?? LocationHub.instance;
 
   final Future<List<GreenSpace>> Function() loadSpaces;
+  final LocationHub _hub;
 
   /// The current time; tests pass a fake clock to step through dwell times.
   final DateTime Function() _now;
@@ -67,12 +73,35 @@ class GeofenceService {
   final _controller = StreamController<GeofenceEvent>.broadcast();
   Stream<GeofenceEvent> get events => _controller.stream;
 
-  StreamSubscription<Position>? _sub;
+  LocationLease? _lease;
   List<GreenSpace> _spaces = const [];
   Timer? _spacesTimer;
   GeofencePower _power = GeofencePower.precise;
   double? _nearestMeters;
   int _preciseHolds = 0;
+
+  static const _notification = ForegroundNotificationConfig(
+    notificationTitle: 'EcoWell is on',
+    notificationText:
+        'Watching for green spaces so your check-in can start when you arrive.',
+    enableWakeLock: true,
+  );
+
+  /// What the geofence itself needs from the GPS: a fix every 5 s when
+  /// precise, every 30 s (or 50 m) when saving. Directions and Quick Run
+  /// take their own 1 s leases on the hub.
+  LocationDemand get _demand => _power == GeofencePower.precise
+      ? const LocationDemand(
+          accuracy: LocationAccuracy.high,
+          interval: Duration(seconds: 5),
+          notification: _notification,
+        )
+      : const LocationDemand(
+          accuracy: LocationAccuracy.medium,
+          interval: Duration(seconds: 30),
+          distanceFilter: 50,
+          notification: _notification,
+        );
 
   GeofencePower get power => _power;
 
@@ -83,11 +112,11 @@ class GeofenceService {
   String? _activePlaceId;
   String? _manualNavigationPlaceId;
 
-  bool get isRunning => _sub != null;
+  bool get isRunning => _lease != null;
 
   /// Starts watching. Returns false when location is off or not allowed.
   Future<bool> start() async {
-    if (_sub != null) return true;
+    if (_lease != null) return true;
     if (!await LocationService.ensurePermission()) return false;
 
     try {
@@ -98,7 +127,11 @@ class GeofenceService {
     }
 
     _power = GeofencePower.precise; // until the first fix shows the distance
-    _subscribe();
+    _lease = _hub.acquire(
+      _demand,
+      _onPosition,
+      onError: (e) => logDebug('Geofence position error: $e'),
+    );
     _spacesTimer = Timer.periodic(_spacesRefresh, (_) => refreshSpaces());
     return true;
   }
@@ -115,10 +148,9 @@ class GeofenceService {
   /// Replaces the places, e.g. when the app loaded a newer list.
   void updateSpaces(List<GreenSpace> spaces) => _spaces = spaces;
 
-  /// Asks for precise GPS until [releasePrecise]. A Quick Run and the
-  /// directions screen hold it: Android shares one position stream between
-  /// all listeners, so their accuracy follows the geofence's settings. Call
-  /// it BEFORE they start listening.
+  /// Keeps the geofence in precise mode until [releasePrecise] (a Quick Run
+  /// or directions are open, so arrival is detected without delay). Their
+  /// own GPS rate comes from their [LocationLease].
   void holdPrecise() {
     _preciseHolds++;
     _applyPower();
@@ -127,27 +159,6 @@ class GeofenceService {
   void releasePrecise() {
     if (_preciseHolds > 0) _preciseHolds--;
     _applyPower();
-  }
-
-  void _subscribe() {
-    final precise = _power == GeofencePower.precise;
-    _sub =
-        Geolocator.getPositionStream(
-          locationSettings: AndroidSettings(
-            accuracy: precise ? LocationAccuracy.high : LocationAccuracy.medium,
-            distanceFilter: precise ? 0 : 50,
-            intervalDuration: Duration(seconds: precise ? 5 : 30),
-            foregroundNotificationConfig: const ForegroundNotificationConfig(
-              notificationTitle: 'EcoWell is on',
-              notificationText:
-                  'Watching for green spaces so your check-in can start when you arrive.',
-              enableWakeLock: true,
-            ),
-          ),
-        ).listen(
-          _onPosition,
-          onError: (Object e) => logDebug('Geofence position error: $e'),
-        );
   }
 
   /// Switches the GPS mode when the situation calls for it.
@@ -160,13 +171,10 @@ class GeofenceService {
           _activePlaceId != null ||
           _manualNavigationPlaceId != null,
     );
-    if (next == _power) return;
+    final powerChanged = next != _power;
     _power = next;
-    logDebug('Geofence: GPS mode ${next.name}');
-    final sub = _sub;
-    if (sub == null) return;
-    sub.cancel();
-    _subscribe();
+    if (powerChanged) logDebug('Geofence: GPS mode ${next.name}');
+    _lease?.update(_demand); // the hub restarts the GPS only if needed
   }
 
   /// The GPS mode for the situation; [nearestMeters] is the distance to the
@@ -183,8 +191,8 @@ class GeofenceService {
   }
 
   void stop() {
-    _sub?.cancel();
-    _sub = null;
+    _lease?.release();
+    _lease = null;
     _spacesTimer?.cancel();
     _spacesTimer = null;
     _nearestMeters = null;

@@ -33,16 +33,18 @@ The plan has 11 phases (0 to 10). Each phase has a goal, concrete tasks with fil
 
 **Goal:** no secret in the repo or APK that can cost you money or be abused.
 
-### 1.1 Move the ORS key server-side (L)
+### 1.1 Move the routing key server-side (L)
 
 The key in `lib/core/ors_config.dart` is in a public repo and would also be extractable from the APK, so rotating it alone is not enough.
 
-- ☐ Create a new key at openrouteservice.org and delete the old one (the old one is in Git history and must be treated as leaked).
-- ☐ Create `supabase/functions/route/index.ts`, copying the pattern of `supabase/functions/ai/index.ts`: verify the JWT, validate the request body (start and end coordinates, profile), call ORS, return the result.
-- ☐ Store the key as a secret: `supabase secrets set ORS_API_KEY=...`.
-- ☐ In the app, replace direct ORS calls with `supabase.functions.invoke('route', ...)`. Search for every use of the ORS config class and update them.
-- ☐ Delete `lib/core/ors_config.dart` (or leave it with no key in it).
-- ☐ Optional: add a daily per-user limit like the AI quota, so one user cannot drain your ORS allowance.
+Changed Dec 4, 2026: the openrouteservice API (`api.heigit.org`) stopped accepting connections, so directions now use the Google Routes API only, behind the Edge Function. openrouteservice and the Pelias destination lookup were removed from the app.
+
+- ◐ Delete the old openrouteservice key in its dashboard (it is in Git history and must be treated as leaked). The app no longer uses it.
+- ☑ Create `supabase/functions/route/index.ts` on the `ai` pattern: verifies the JWT, checks the body (`route/input.ts`, Deno tests), calls Google `computeRoutes`, returns Google's JSON.
+- ☐ Store the key as a secret: `supabase secrets set GOOGLE_ROUTES_KEY=...` (Routes API only, daily cap in Google Cloud), apply `supabase/routes.sql`, deploy `route`.
+- ☑ In the app, `GoogleRoutesService` calls `supabase.functions.invoke('route', ...)`; `DirectionsService`, `OrsRoutingService`, `DestinationGeocoder` and the ORS credit line are gone.
+- ☑ Delete `lib/core/ors_config.dart` (and `google_routes_config.dart`).
+- ☑ Daily per-user limit: `consume_route_quota` (`ROUTE_DAILY_LIMIT`, default 150), refunded when Google fails.
 
 ### 1.2 Restrict the Google Maps key (S)
 

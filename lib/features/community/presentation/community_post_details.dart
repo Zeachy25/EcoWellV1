@@ -6,6 +6,7 @@ import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../weather/data/weather_providers.dart';
@@ -116,7 +117,7 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
   Future<void> _pickPlace() async {
     final spaces = await ref.read(greenSpacesProvider.future);
     if (!mounted) return;
-    final chosen = await showModalBottomSheet<GreenSpace>(
+    final chosen = await showEcoSheet<GreenSpace>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

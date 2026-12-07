@@ -25,6 +25,7 @@ Run these in the Supabase SQL Editor, in this order. Each one is safe to run aga
 | 15 | `name_parts.sql` | First name, middle initial, last name and suffix from sign-up (replaces `handle_new_user`) |
 | 16 | `stress_checks.sql` | Check my stress: anytime PSS-4 checks, private to each user |
 | 17 | `notifications.sql` | Hearts on My Day, and notifications for hearts, comments and follows (Activity under the bell, live) |
+| 18 | `routes.sql` | Daily directions limit for the `route` function (`consume_route_quota`); directions stay off until it is applied |
 
 `privacy_ai.sql` is needed by the Settings screen, the sign-up AI checkbox and the visit summary.
 
@@ -35,14 +36,19 @@ Run these in the Supabase SQL Editor, in this order. Each one is safe to run aga
 | `ai` | `GEMINI_API_KEY` (optional: `GEMINI_MODEL`, `AI_DAILY_LIMIT`) | Gateway and code |
 | `greeting-clip` | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | Code only (`verify_jwt = false`) |
 | `delete-account` | none (uses the built-in service role) | Gateway and code |
+| `route` | `GOOGLE_ROUTES_KEY` (optional: `ROUTE_DAILY_LIMIT`, default 150) | Gateway and code |
 
 ```sh
 supabase secrets set GEMINI_API_KEY=...
 supabase secrets set ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=...
+supabase secrets set GOOGLE_ROUTES_KEY=...
 supabase functions deploy ai
 supabase functions deploy greeting-clip
 supabase functions deploy delete-account
+supabase functions deploy route
 ```
+
+`GOOGLE_ROUTES_KEY` is a Google Cloud key restricted to the Routes API only (no app restriction: it is used from the server), with a daily request cap set under APIs & Services > Routes API > Quotas.
 
 Secrets stay on the server; never put them in the app or in this repository.
 

@@ -323,22 +323,30 @@ class _ChatTitle extends StatelessWidget {
       children: [
         const _AiAvatar(size: 40, shadow: true),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'EcoWell AI',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            Text(
-              'Your wellness companion',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: context.eco.textSecondary),
-            ),
-          ],
+        // Flexible + ellipsis: no overflow on narrow phones or large text.
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'EcoWell AI',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Your wellness companion',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: context.eco.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

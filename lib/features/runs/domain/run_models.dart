@@ -226,7 +226,9 @@ class RunState {
   final double distanceMeters;
   final List<RunPoint> path;
 
-  /// Most recent GPS reading, for the camera and the blue dot.
+  /// Smoothed position from the latest usable fix (every fix, also while
+  /// standing or paused), for the camera. The recorded [path] uses the
+  /// raw fixes.
   final LatLng? lastPosition;
 
   bool get isTracking =>

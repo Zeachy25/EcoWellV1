@@ -1,33 +1,7 @@
-import 'package:ecowell/features/navigation/data/ors_routing_service.dart';
 import 'package:ecowell/features/navigation/domain/route_models.dart';
 import 'package:ecowell/features/navigation/domain/route_progress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-
-RouteInfo _fakeRoute({
-  required double distanceMeters,
-  required int steps,
-}) {
-  return RouteInfo(
-    points: const [
-      LatLng(14.0, 121.0),
-      LatLng(14.001, 121.001),
-    ],
-    distanceMeters: distanceMeters,
-    durationSeconds: distanceMeters / 1.3,
-    steps: [
-      for (var i = 0; i < steps; i++)
-        RouteStep(
-          instruction: 'Step $i',
-          distance: steps == 0 ? 0 : distanceMeters / steps,
-          duration: 0,
-          type: 6,
-          startIndex: 0,
-          endIndex: 1,
-        ),
-    ],
-  );
-}
 
 void main() {
   group('snapToRoute', () {
@@ -82,21 +56,6 @@ void main() {
 
       final near = computeProgress(route, const LatLng(14.0, 121.00031));
       expect(near.stepIndex, 1);
-    });
-  });
-
-  group('OrsRoutingService route selection', () {
-    test('prefers fewer turns when distances are close', () {
-      final zigzag = _fakeRoute(distanceMeters: 900, steps: 8);
-      final mainRoad = _fakeRoute(distanceMeters: 950, steps: 2);
-
-      expect(OrsRoutingService.turnPenaltyMeters, 40.0);
-      expect(OrsRoutingService.scoreRoute(zigzag), 1220.0);
-      expect(OrsRoutingService.scoreRoute(mainRoad), 1030.0);
-      expect(
-        OrsRoutingService.pickBestRoute(zigzag, mainRoad),
-        same(mainRoad),
-      );
     });
   });
 }

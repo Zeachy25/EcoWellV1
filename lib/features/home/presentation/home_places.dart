@@ -3,10 +3,17 @@ part of 'home_screen.dart';
 // The nearby green spaces list on Home and its place cards.
 
 class _PlacesSection extends ConsumerStatefulWidget {
-  const _PlacesSection({this.searchQuery = '', this.searchResults = false});
+  const _PlacesSection({
+    this.searchQuery = '',
+    this.searchResults = false,
+    this.excludeId,
+  });
 
   final String searchQuery;
   final bool searchResults;
+
+  /// Left out of the list (the place already shown as "Suggested now").
+  final String? excludeId;
 
   @override
   ConsumerState<_PlacesSection> createState() => _PlacesSectionState();
@@ -151,7 +158,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
         // Same matching rule as the Map screen's search.
         final filtered = searching
             ? filterPlaces(spaces, query: q)
-            : spaces;
+            : spaces.where((s) => s.id != widget.excludeId);
         final matches = searching
             ? filtered.toList()
             : filtered.take(5).toList();
@@ -304,23 +311,19 @@ class _PlaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final g = context.glass;
     final addr = address?.trim() ?? '';
     final subtitle = addr.isEmpty ? category : '$category · $addr';
 
     return GestureDetector(
       onTap: onTap,
+      // Liquid Glass: see-through card with a thin light border.
       child: Container(
         decoration: BoxDecoration(
-          color: context.eco.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: context.eco.cardBorder),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF143D2B).withValues(alpha: 0.07),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          color: g.fill,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: g.border),
+          boxShadow: g.shadow == null ? null : [g.shadow!],
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -341,6 +344,18 @@ class _PlaceCard extends StatelessWidget {
                           placeholder: (context, url) => _fallback(),
                           errorWidget: (context, url, error) => _fallback(),
                         ),
+                  // The photo fades into the dark card.
+                  if (g.isDark)
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0.55, 1],
+                          colors: [Color(0x00071410), Color(0x8C071410)],
+                        ),
+                      ),
+                    ),
                   if (quietLabel != null)
                     Positioned(
                       top: 12,
@@ -354,15 +369,22 @@ class _PlaceCard extends StatelessWidget {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.94),
+                              color: g.isDark
+                                  ? const Color(0x38FFFFFF)
+                                  : const Color(0xD1FFFFFF),
                               borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: g.isDark
+                                    ? const Color(0x59FFFFFF)
+                                    : Colors.white,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.volume_mute_outlined,
-                                  color: AppColors.primaryGreen,
+                                  color: g.accent,
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
@@ -370,8 +392,7 @@ class _PlaceCard extends StatelessWidget {
                                   quietLabel!,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    // Always on the white pill, also in dark mode.
-                                    color: AppColors.forestDark,
+                                    color: g.text,
                                     fontSize: Responsive.fontSize(context, 12),
                                   ),
                                 ),
@@ -409,7 +430,7 @@ class _PlaceCard extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.location_on_outlined,
-                        color: context.eco.accent,
+                        color: g.accent,
                         size: 15,
                       ),
                       const SizedBox(width: 3),
@@ -429,12 +450,16 @@ class _PlaceCard extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
+            Container(
+              margin: EdgeInsets.only(top: Responsive.size(context, 8)),
               padding: EdgeInsets.fromLTRB(
                 Responsive.size(context, 6),
                 Responsive.size(context, 2),
-                Responsive.size(context, 6),
+                Responsive.size(context, 8),
                 Responsive.size(context, 4),
+              ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: g.divider)),
               ),
               child: Row(
                 children: [
@@ -458,18 +483,26 @@ class _PlaceCard extends StatelessWidget {
                             ? Icons.favorite
                             : Icons.favorite_border,
                         key: ValueKey(social.likedByMe),
-                        color: Colors.red,
-                        size: 22,
+                        color: social.likedByMe
+                            ? (g.isDark
+                                  ? const Color(0xFFFF7A8A)
+                                  : const Color(0xFFE0566F))
+                            : g.textSecondary,
+                        size: 20,
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Share place',
                     onPressed: onShare,
+                    style: IconButton.styleFrom(
+                      backgroundColor: g.chipFill,
+                    ),
                     icon: Icon(
                       Icons.share_outlined,
-                      color: context.eco.greenInk,
-                      size: 21,
+                      color: g.textSecondary,
+                      size: 19,
                     ),
                   ),
                 ],
@@ -568,9 +601,11 @@ class _CardAction extends StatelessWidget {
         icon: icon,
         label: Text('$count'),
         style: TextButton.styleFrom(
-          foregroundColor: context.eco.textPrimary,
-          minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          foregroundColor: context.glass.text,
+          backgroundColor: context.glass.chipFill,
+          minimumSize: const Size(48, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),

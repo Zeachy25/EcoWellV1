@@ -12,6 +12,7 @@ import '../../../core/logger.dart';
 import '../../../core/theme/theme_mode.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../ai/data/ai_consent_repository.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/data/consent_repository.dart';
@@ -230,7 +231,7 @@ class _ThemeModeTile extends ConsumerWidget {
 
   Future<void> _pick(BuildContext context, WidgetRef ref, ThemeMode mode) async {
     final controller = ref.read(themeModeProvider.notifier);
-    final picked = await showModalBottomSheet<ThemeMode>(
+    final picked = await showEcoSheet<ThemeMode>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(

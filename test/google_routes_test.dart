@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:ecowell/features/navigation/data/google_routes_service.dart';
-import 'package:ecowell/features/navigation/data/ors_routing_service.dart';
 import 'package:ecowell/features/navigation/domain/route_models.dart';
 import 'package:ecowell/features/navigation/domain/route_progress.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Google's polyline encoding (precision 5), for building test responses.
 String _encode(List<LatLng> points) {
@@ -88,7 +88,6 @@ void main() {
 
     test('joins step lines into one route with matching indexes', () {
       final r = parseGoogleRoute(body);
-      expect(r.provider, RouteProvider.google);
       expect(r.distanceMeters, 300);
       expect(r.durationSeconds, 240);
       expect(r.points.length, 4); // shared corners are not repeated
@@ -120,5 +119,50 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('the parser also takes JSON already decoded by the client', () {
+    expect(
+      () => parseGoogleRoute(<String, dynamic>{}),
+      throwsA(isA<RoutingException>()),
+    );
+  });
+
+  group('route function errors', () {
+    test('the code from a JSON body wins', () {
+      final e = FunctionException(
+        status: 429,
+        details: {'code': 'rate_limited', 'error': 'limit'},
+      );
+      expect(routeErrorCode(e), 'rate_limited');
+      expect(
+        routeErrorCode(
+          FunctionException(status: 400, details: '{"code":"too_far"}'),
+        ),
+        'too_far',
+      );
+    });
+
+    test('without a code, the HTTP status decides', () {
+      expect(routeErrorCode(FunctionException(status: 401)), 'unauthorized');
+      expect(routeErrorCode(FunctionException(status: 504)), 'timeout');
+      expect(
+        routeErrorCode(FunctionException(status: 500, details: 'oops')),
+        'route_unavailable',
+      );
+    });
+
+    test('only offline mentions the connection', () {
+      expect(routeErrorMessage('offline'), contains('offline'));
+      for (final code in [
+        'route_unavailable',
+        'route_busy',
+        'timeout',
+        'rate_limited',
+        'something_new',
+      ]) {
+        expect(routeErrorMessage(code), isNot(contains('connection')));
+      }
+    });
   });
 }

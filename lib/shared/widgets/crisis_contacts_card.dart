@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/ai/domain/ai_safety.dart';
+import 'eco_sheet.dart';
 
 /// Crisis and support hotlines, each a tap-to-call button. Shown after a
 /// visit with high stress, in Settings ("Need help now") and on Profile.
@@ -71,7 +72,7 @@ class CrisisContactsCard extends StatelessWidget {
 
 /// Opens the contacts in a bottom sheet (Settings and Profile entries).
 Future<void> showCrisisContactsSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showEcoSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

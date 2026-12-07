@@ -187,7 +187,7 @@ class StressLineChart extends StatelessWidget {
     required this.points,
     required this.visitDays,
     required this.range,
-    this.height = 160,
+    this.height = 190,
   });
 
   final List<StressPoint> points;
@@ -226,6 +226,7 @@ class StressLineChart extends StatelessWidget {
             end: now,
             grid: eco.cardBorder,
             label: eco.textTertiary,
+            ink: eco.textPrimary,
             startText: formatShortDate(start),
           ),
         ),
@@ -242,6 +243,7 @@ class _LinePainter extends CustomPainter {
     required this.end,
     required this.grid,
     required this.label,
+    required this.ink,
     required this.startText,
   });
 
@@ -251,27 +253,55 @@ class _LinePainter extends CustomPainter {
   final DateTime end;
   final Color grid;
   final Color label;
+  final Color ink;
   final String startText;
+
+  TextPainter _tp(String s, double size, Color c, {FontWeight? weight}) =>
+      TextPainter(
+        text: TextSpan(
+          text: s,
+          style: TextStyle(fontSize: size, color: c, fontWeight: weight),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
 
   @override
   void paint(Canvas canvas, Size size) {
-    const left = 8.0, right = 8.0, top = 10.0, bottom = 22.0;
+    // Room for the score scale on the left, the latest-score bubble on top
+    // and the dates underneath; points never sit on the edges.
+    const left = 26.0, right = 18.0, top = 26.0, bottom = 24.0;
+    const inset = 10.0;
     final w = size.width - left - right;
     final h = size.height - top - bottom;
     final span = end.difference(start).inMinutes.clamp(1, 1 << 30).toDouble();
     double x(DateTime t) =>
-        left + (t.difference(start).inMinutes / span).clamp(0.0, 1.0) * w;
-    double y(int s) => top + h - (s / 16) * h;
+        left +
+        inset +
+        (t.difference(start).inMinutes / span).clamp(0.0, 1.0) *
+            (w - inset * 2);
+    double y(num s) => top + h - (s / 16) * h;
 
-    // Baseline and visit-day lines.
-    canvas.drawLine(
-      Offset(left, top + h),
-      Offset(left + w, top + h),
-      Paint()..color = grid,
+    // Heavy zone (12 and up), softly tinted.
+    canvas.drawRect(
+      Rect.fromLTRB(left, y(16), left + w, y(heavyScore)),
+      Paint()..color = _coral.withValues(alpha: 0.07),
     );
-    final dash = Paint()
-      ..color = _mint.withValues(alpha: 0.45)
+
+    // Score scale: 0, 4, 8, 12, 16.
+    final gridPaint = Paint()
+      ..color = grid
       ..strokeWidth = 1;
+    for (final v in const [0, 4, 8, 12, 16]) {
+      final yy = y(v);
+      canvas.drawLine(Offset(left, yy), Offset(left + w, yy), gridPaint);
+      final t = _tp('$v', 10.5, label);
+      t.paint(canvas, Offset(left - 6 - t.width, yy - t.height / 2));
+    }
+
+    // Visit days.
+    final dash = Paint()
+      ..color = _forest.withValues(alpha: 0.35)
+      ..strokeWidth = 1.2;
     for (final d in visitDays) {
       final dx = x(d.add(const Duration(hours: 12)));
       for (var yy = top; yy < top + h; yy += 7) {
@@ -280,58 +310,76 @@ class _LinePainter extends CustomPainter {
     }
 
     if (points.isNotEmpty) {
-      final line = Path()..moveTo(x(points.first.at), y(points.first.score));
-      for (final p in points.skip(1)) {
-        line.lineTo(x(p.at), y(p.score));
+      if (points.length > 1) {
+        final line = Path()..moveTo(x(points.first.at), y(points.first.score));
+        for (final p in points.skip(1)) {
+          line.lineTo(x(p.at), y(p.score));
+        }
+        final fill = Path.from(line)
+          ..lineTo(x(points.last.at), top + h)
+          ..lineTo(x(points.first.at), top + h)
+          ..close();
+        canvas.drawPath(
+          fill,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                _mint.withValues(alpha: 0.28),
+                _mint.withValues(alpha: 0),
+              ],
+            ).createShader(Rect.fromLTWH(left, top, w, h)),
+        );
+        canvas.drawPath(
+          line,
+          Paint()
+            ..color = _mint
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round,
+        );
       }
-      final fill = Path.from(line)
-        ..lineTo(x(points.last.at), top + h)
-        ..lineTo(x(points.first.at), top + h)
-        ..close();
-      canvas.drawPath(
-        fill,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [_mint.withValues(alpha: 0.25), _mint.withValues(alpha: 0)],
-          ).createShader(Rect.fromLTWH(left, top, w, h)),
-      );
-      canvas.drawPath(
-        line,
-        Paint()
-          ..color = _mint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeJoin = StrokeJoin.round,
-      );
       for (final p in points) {
         final visit = p.kind != StressPointKind.check;
         final c = Offset(x(p.at), y(p.score));
-        canvas.drawCircle(c, visit ? 5.5 : 4, Paint()..color = Colors.white);
+        canvas.drawCircle(c, visit ? 7 : 6.5, Paint()..color = Colors.white);
         canvas.drawCircle(
           c,
-          visit ? 4 : 3,
-          Paint()..color = visit ? _forest : _mint,
+          visit ? 5.5 : 5,
+          Paint()..color = visit ? _forest : stressColor(p.score),
         );
       }
+
+      // Bubble with the latest score.
+      final last = points.last;
+      final c = Offset(x(last.at), y(last.score));
+      final t = _tp(
+        '${last.score}',
+        12,
+        Colors.white,
+        weight: FontWeight.w800,
+      );
+      final bw = t.width + 14, bh = t.height + 6;
+      var bx = c.dx - bw / 2;
+      bx = bx.clamp(left, left + w - bw);
+      final by = c.dy - 12 - bh;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(bx, by, bw, bh),
+          const Radius.circular(9),
+        ),
+        Paint()..color = ink,
+      );
+      t.paint(canvas, Offset(bx + 7, by + 3));
     }
 
     // Dates under the chart.
-    void text(String s, double dx, TextAlign align) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: s,
-          style: TextStyle(fontSize: 11, color: label),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final px = align == TextAlign.right ? dx - tp.width : dx;
-      tp.paint(canvas, Offset(px, size.height - tp.height));
-    }
-
-    text(startText, left, TextAlign.left);
-    text('Today', left + w, TextAlign.right);
+    final a = _tp(startText, 11, label);
+    a.paint(canvas, Offset(left, size.height - a.height));
+    final b = _tp('Today', 11, label);
+    b.paint(canvas, Offset(left + w - b.width, size.height - b.height));
   }
 
   @override
@@ -339,7 +387,8 @@ class _LinePainter extends CustomPainter {
       old.points != points ||
       old.visitDays != visitDays ||
       old.start != start ||
-      old.grid != grid;
+      old.grid != grid ||
+      old.ink != ink;
 }
 
 /// Legend under the chart.

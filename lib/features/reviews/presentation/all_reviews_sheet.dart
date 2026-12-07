@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../data/review_repository.dart';
 import '../domain/place_review.dart';
 import 'review_widgets.dart';
@@ -14,7 +15,7 @@ Future<void> showAllReviewsSheet(
   required String placeId,
   required String placeName,
 }) {
-  return showModalBottomSheet<void>(
+  return showEcoSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

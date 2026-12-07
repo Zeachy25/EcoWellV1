@@ -12,6 +12,7 @@ import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../runs/data/run_repository.dart';
@@ -196,7 +197,7 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
       return;
     }
     if (!mounted) return;
-    final chosen = await showModalBottomSheet<GreenSpace>(
+    final chosen = await showEcoSheet<GreenSpace>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

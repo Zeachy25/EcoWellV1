@@ -11,6 +11,7 @@ import '../../../core/offline/connectivity_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../../shared/widgets/offline_strip.dart';
 import '../../ai/presentation/ai_chat_head.dart';
 import '../../auth/data/consent_repository.dart';
@@ -613,7 +614,7 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   void _showCreateSheet() {
-    showModalBottomSheet<void>(
+    showEcoSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(

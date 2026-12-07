@@ -19,15 +19,20 @@ class PostAuthor {
 }
 
 class Liker {
-  const Liker({required this.name, this.avatarUrl});
+  const Liker({required this.name, this.avatarUrl, this.userId});
 
   final String name;
   final String? avatarUrl;
+
+  /// Who this is, when the server sends it (`id` or `user_id`). Lets an
+  /// unlike take the right avatar off the post at once.
+  final String? userId;
 
   factory Liker.fromJson(Map<String, dynamic> j) {
     return Liker(
       name: _displayName(j['name'], 'Someone'),
       avatarUrl: j['avatar_url'] as String?,
+      userId: (j['id'] ?? j['user_id']) as String?,
     );
   }
 }
@@ -103,7 +108,12 @@ class FeedPost {
       (sharedPostId != null && sharedPost == null) ||
       (sharedPlaceId != null && sharedPlace == null);
 
-  FeedPost copyWith({int? likeCount, int? commentCount, bool? likedByMe}) {
+  FeedPost copyWith({
+    int? likeCount,
+    int? commentCount,
+    bool? likedByMe,
+    List<Liker>? likers,
+  }) {
     return FeedPost(
       id: id,
       createdAt: createdAt,
@@ -114,7 +124,7 @@ class FeedPost {
       likeCount: likeCount ?? this.likeCount,
       commentCount: commentCount ?? this.commentCount,
       likedByMe: likedByMe ?? this.likedByMe,
-      likers: likers,
+      likers: likers ?? this.likers,
       caption: caption,
       placeAddress: placeAddress,
       placeScore: placeScore,
@@ -226,11 +236,17 @@ class PostComment {
     this.authorAvatar,
     this.likeCount = 0,
     this.likedByMe = false,
+    this.parentId,
   });
 
   final String id;
   final String userId;
   final String authorName;
+
+  /// The top-level comment this one replies to; null for a top-level
+  /// comment. Replies to a reply hang under the same top-level comment.
+  final String? parentId;
+  bool get isReply => parentId != null;
   final String? authorAvatar;
   final String body;
   final DateTime createdAt;
@@ -239,16 +255,18 @@ class PostComment {
   final int likeCount;
   final bool likedByMe;
 
-  PostComment copyWith({int? likeCount, bool? likedByMe}) => PostComment(
-    id: id,
-    userId: userId,
-    authorName: authorName,
-    authorAvatar: authorAvatar,
-    body: body,
-    createdAt: createdAt,
-    likeCount: likeCount ?? this.likeCount,
-    likedByMe: likedByMe ?? this.likedByMe,
-  );
+  PostComment copyWith({int? likeCount, bool? likedByMe, String? parentId}) =>
+      PostComment(
+        id: id,
+        userId: userId,
+        authorName: authorName,
+        authorAvatar: authorAvatar,
+        body: body,
+        createdAt: createdAt,
+        likeCount: likeCount ?? this.likeCount,
+        likedByMe: likedByMe ?? this.likedByMe,
+        parentId: parentId ?? this.parentId,
+      );
 
   factory PostComment.fromJson(Map<String, dynamic> j) {
     return PostComment(
@@ -260,6 +278,7 @@ class PostComment {
       createdAt: _localTime(j, 'created_at'),
       likeCount: _int(j, 'like_count'),
       likedByMe: (j['liked_by_me'] as bool?) ?? false,
+      parentId: j['parent_id'] as String?,
     );
   }
 }

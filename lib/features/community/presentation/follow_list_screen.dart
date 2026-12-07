@@ -8,9 +8,12 @@ import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../data/community_repository.dart';
+import '../data/follow_live.dart';
 import '../data/user_profile_repository.dart';
 import '../domain/follow_list_entry.dart';
+import '../domain/user_profile.dart';
 import 'user_avatar.dart';
 
 /// Followers and Following of one user, as two tabs with a search box.
@@ -43,9 +46,21 @@ class _FollowListScreenState extends ConsumerState<FollowListScreen>
   final _search = TextEditingController();
   Timer? _debounce;
   String _query = '';
+  FollowsWatcher? _follows;
+
+  @override
+  void initState() {
+    super.initState();
+    // Someone followed or unfollowed: refresh the counts, which also
+    // reloads the lists below (see _FollowTabState).
+    _follows = FollowsWatcher(widget.userId, () {
+      if (mounted) ref.invalidate(userProfileProvider(widget.userId));
+    });
+  }
 
   @override
   void dispose() {
+    _follows?.close();
     _debounce?.cancel();
     _tabs.dispose();
     _search.dispose();
@@ -150,6 +165,10 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   bool _loading = true;
   bool _failed = false;
 
+  /// This tab's count the last time the profile loaded. When it changes
+  /// (an unfollow on someone's profile, a new follower), the list reloads.
+  int? _lastCount;
+
   /// Rows whose Follow button is busy.
   final Set<String> _busy = {};
 
@@ -157,6 +176,8 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   String get _me => _repo.currentUserId;
   bool get _ownFollowers =>
       widget.userId == _me && widget.kind == FollowListKind.followers;
+  bool get _ownFollowing =>
+      widget.userId == _me && widget.kind == FollowListKind.following;
 
   @override
   bool get wantKeepAlive => true;
@@ -164,14 +185,24 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   @override
   void initState() {
     super.initState();
+    _lastCount = _countOf(ref.read(userProfileProvider(widget.userId)).value);
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+  int? _countOf(UserProfile? p) {
+    if (p == null) return null;
+    return widget.kind == FollowListKind.followers
+        ? p.followerCount
+        : p.followingCount;
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
       final list = await _repo.fetchFollowList(
         widget.userId,
@@ -182,10 +213,13 @@ class _FollowTabState extends ConsumerState<_FollowTab>
       setState(() {
         _people = list;
         _loading = false;
+        _failed = false;
       });
     } catch (e) {
       logDebug('Follow list error: $e');
       if (!mounted) return;
+      // A quiet refresh that fails keeps the list that is on screen.
+      if (silent) return;
       setState(() {
         _loading = false;
         _failed = true;
@@ -202,20 +236,34 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   Future<void> _toggleFollow(FollowListEntry person) async {
     if (_busy.contains(person.id)) return;
     final now = !person.iFollow;
+    // On your own Following list an unfollowed person leaves the list.
+    final leavesList = !now && _ownFollowing;
+    final before = _people;
     setState(() {
       _busy.add(person.id);
-      _replace(person.copyWith(iFollow: now));
+      if (leavesList) {
+        _people = _people.where((p) => p.id != person.id).toList();
+      } else {
+        _replace(person.copyWith(iFollow: now));
+      }
     });
     try {
       await ref.read(communityRepositoryProvider).setFollow(person.id, now);
       // The profiles' counts change too.
       ref
         ..invalidate(userProfileProvider(person.id))
-        ..invalidate(userProfileProvider(widget.userId));
+        ..invalidate(userProfileProvider(widget.userId))
+        ..invalidate(userProfileProvider(_me));
     } catch (e) {
       logDebug('Follow from list error: $e');
       if (!mounted) return;
-      setState(() => _replace(person));
+      setState(() {
+        if (leavesList) {
+          _people = before;
+        } else {
+          _replace(person);
+        }
+      });
       _message(friendlyError(e, action: now ? 'follow' : 'unfollow'));
     } finally {
       if (mounted) setState(() => _busy.remove(person.id));
@@ -227,7 +275,7 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   }
 
   Future<void> _showFollowerMenu(FollowListEntry person) async {
-    final choice = await showModalBottomSheet<String>(
+    final choice = await showEcoSheet<String>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
@@ -288,6 +336,18 @@ class _FollowTabState extends ConsumerState<_FollowTab>
   Widget build(BuildContext context) {
     super.build(context);
     final eco = context.eco;
+
+    // Reload quietly when this tab's count changes elsewhere.
+    ref.listen<AsyncValue<UserProfile?>>(userProfileProvider(widget.userId), (
+      _,
+      next,
+    ) {
+      final count = _countOf(next.value);
+      if (count == null) return;
+      final changed = _lastCount != null && _lastCount != count;
+      _lastCount = count;
+      if (changed && !_loading) _load(silent: true);
+    });
 
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_failed) {

@@ -188,8 +188,11 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     );
     try {
       await _repo.setFollow(p.id, now);
-      // The refreshed header becomes the source of truth again.
-      ref.invalidate(userProfileProvider(p.id));
+      // The refreshed header becomes the source of truth again. Your own
+      // profile changes too (Following count and list).
+      ref
+        ..invalidate(userProfileProvider(p.id))
+        ..invalidate(userProfileProvider(_repo.currentUserId));
     } catch (e) {
       logDebug('Follow error: $e');
       if (!mounted) return;

@@ -10,6 +10,7 @@ import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../auth/domain/person_name.dart';
 import '../../home/data/profile_providers.dart';
 import '../data/user_profile_repository.dart';
@@ -22,7 +23,7 @@ Future<bool?> showEditProfileSheet(
   BuildContext context, {
   required UserProfile profile,
 }) {
-  return showModalBottomSheet<bool>(
+  return showEcoSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -102,7 +103,7 @@ class _EditProfileSheetState extends ConsumerState<_EditProfileSheet> {
 
   /// Small chooser, then the platform picker (same options as posts).
   Future<void> _pickImage({required bool isCover}) async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showEcoSheet<ImageSource>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(

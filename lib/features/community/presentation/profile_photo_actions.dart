@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../../shared/widgets/full_screen_image_viewer.dart';
 import '../../home/data/profile_providers.dart';
 import '../data/user_profile_repository.dart';
@@ -246,7 +247,7 @@ class ProfilePhotoActions {
   }
 
   Future<String?> _menu(String title, List<_Choice> choices) {
-    return showModalBottomSheet<String>(
+    return showEcoSheet<String>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,

@@ -322,17 +322,49 @@ class CommunityRepository {
       'get_comments',
       params: {'p_post_id': postId},
     );
-    return [
+    final comments = [
       for (final r in (res as List<dynamic>))
         PostComment.fromJson(Map<String, dynamic>.from(r as Map)),
     ];
+
+    // Which comments are replies (needs supabase/comment_replies.sql). If
+    // that is not applied yet, every comment simply shows as top-level.
+    try {
+      final rows = await _client.rpc(
+        'get_comment_parents',
+        params: {'p_post_id': postId},
+      );
+      final parents = <String, String>{
+        for (final r in (rows as List<dynamic>))
+          if ((r as Map)['parent_id'] != null)
+            r['id'] as String: r['parent_id'] as String,
+      };
+      if (parents.isNotEmpty) {
+        return [
+          for (final c in comments)
+            parents.containsKey(c.id)
+                ? c.copyWith(parentId: parents[c.id])
+                : c,
+        ];
+      }
+    } catch (e) {
+      logDebug('Comment replies unavailable: $e');
+    }
+    return comments;
   }
 
-  Future<void> addComment(String postId, String body) async {
+  /// Adds a comment. With [parentId] it is a reply to that top-level
+  /// comment.
+  Future<void> addComment(
+    String postId,
+    String body, {
+    String? parentId,
+  }) async {
     await _client.from('post_comments').insert({
       'post_id': postId,
       'user_id': currentUserId,
       'body': body.trim(),
+      'parent_id': ?parentId,
     });
   }
 

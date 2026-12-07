@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../community/data/community_repository.dart';
 import '../../community/domain/community_models.dart';
+import '../../map/data/map_providers.dart';
 import '../../map/presentation/map_helpers.dart';
 import '../../map/presentation/place_photo_marker.dart';
 import '../../shell/presentation/main_shell.dart';
@@ -28,6 +29,10 @@ class _TrendingPlacesSectionState extends ConsumerState<TrendingPlacesSection> {
   List<TrendingPlace>? _places;
   bool _loading = true;
 
+  /// Which list is shown: this week, else this month, else places to try
+  /// (so the row never just disappears when nobody visited lately).
+  _TrendingSpan _span = _TrendingSpan.week;
+
   @override
   void initState() {
     super.initState();
@@ -35,22 +40,46 @@ class _TrendingPlacesSectionState extends ConsumerState<TrendingPlacesSection> {
   }
 
   Future<void> _load() async {
+    final repo = ref.read(communityRepositoryProvider);
+    var span = _TrendingSpan.week;
+    var list = const <TrendingPlace>[];
     try {
-      final list = await ref
-          .read(communityRepositoryProvider)
-          .fetchTrendingPlaces();
-      if (!mounted) return;
-      setState(() {
-        _places = list;
-        _loading = false;
-      });
+      list = await repo.fetchTrendingPlaces();
+      if (list.isEmpty) {
+        span = _TrendingSpan.month;
+        list = await repo.fetchTrendingPlaces(days: 30);
+      }
     } catch (e) {
       logDebug('Trending places error: $e');
-      if (!mounted) return;
-      setState(() {
-        _places = const [];
-        _loading = false;
-      });
+    }
+    if (list.isEmpty) {
+      span = _TrendingSpan.toTry;
+      list = await _placesToTry();
+    }
+    if (!mounted) return;
+    setState(() {
+      _places = list;
+      _span = span;
+      _loading = false;
+    });
+  }
+
+  /// No visits logged lately: the quietest places, then by name.
+  Future<List<TrendingPlace>> _placesToTry() async {
+    try {
+      final spaces = await ref.read(greenSpacesProvider.future);
+      final sorted = [...spaces]
+        ..sort((a, b) {
+          final q = (b.quietScoreAvg ?? -1).compareTo(a.quietScoreAvg ?? -1);
+          return q != 0 ? q : a.name.compareTo(b.name);
+        });
+      return [
+        for (final g in sorted.take(10))
+          TrendingPlace(space: g, visitCount: 0, visitorCount: 0),
+      ];
+    } catch (e) {
+      logDebug('Places to try error: $e');
+      return const [];
     }
   }
 
@@ -74,13 +103,29 @@ class _TrendingPlacesSectionState extends ConsumerState<TrendingPlacesSection> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Trending green spaces this week',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: eco.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _span.title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: eco.textPrimary,
+                        ),
+                      ),
+                      if (_span.note != null && !_loading)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            _span.note!,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: eco.textSecondary,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 TextButton(onPressed: _seeAll, child: const Text('See all')),
@@ -120,8 +165,29 @@ class _TrendingPlacesSectionState extends ConsumerState<TrendingPlacesSection> {
   }
 }
 
+enum _TrendingSpan {
+  week('Trending green spaces this week', null),
+  month(
+    'Trending green spaces this month',
+    'No visits logged this week yet.',
+  ),
+  toTry('Green spaces to try', 'No visits logged lately. Be the first!');
+
+  const _TrendingSpan(this.title, this.note);
+  final String title;
+  final String? note;
+}
+
 /// "14 visits · avg stress ↓2.1" (the stress part only when known).
+/// Places nobody visited lately show their Quiet Score or type instead.
 String trendingSubtitle(TrendingPlace p) {
+  if (p.visitCount == 0) {
+    final q = p.space.quietScoreAvg;
+    if (q != null && p.space.quietRatingCount > 0) {
+      return 'Quiet Score ${q.toStringAsFixed(1)}';
+    }
+    return p.space.category ?? 'Green space';
+  }
   final visits = '${p.visitCount} ${p.visitCount == 1 ? 'visit' : 'visits'}';
   final r = p.avgReduction;
   if (r == null) return visits;

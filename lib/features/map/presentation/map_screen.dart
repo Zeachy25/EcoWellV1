@@ -15,6 +15,7 @@ import '../../../core/utils/format.dart';
 import '../../../features/map/data/map_providers.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/background_pattern.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../../shared/widgets/place_search_field.dart';
 import '../../reviews/domain/place_review.dart';
 import '../domain/green_space.dart';
@@ -314,7 +315,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   void _openDetails(GreenSpace s) {
     if (!_showList) _focus(s);
-    showModalBottomSheet<void>(
+    showEcoSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

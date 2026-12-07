@@ -7,6 +7,7 @@ import '../../../core/offline/connectivity_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../../map/domain/green_space.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
@@ -80,7 +81,7 @@ Future<void> showPostShareSheet(
   required FeedPost post,
   required Future<void> Function(String caption) onShareToFeed,
 }) {
-  return showModalBottomSheet<void>(
+  return showEcoSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -94,7 +95,7 @@ Future<void> showPlaceShareSheet(
   required GreenSpace place,
   required Future<void> Function(String caption) onShareToFeed,
 }) {
-  return showModalBottomSheet<void>(
+  return showEcoSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

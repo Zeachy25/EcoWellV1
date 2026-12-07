@@ -12,6 +12,8 @@ import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../../shared/widgets/eco_sheet.dart';
+import '../../../shared/widgets/user_puck.dart';
 import '../../community/domain/post_attachment.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
@@ -476,18 +478,24 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     if (target != null) _moveCamera(target);
   }
 
+  /// Follows the smoothed position, which changes about once a second. Each
+  /// move glides for a little less than that, so the camera moves steadily
+  /// instead of jumping and stopping.
   void _followCamera(RunState state) {
     final target = state.lastPosition;
     if (target == null || _map == null || !state.isTracking) return;
     if (target == _lastFollowed) return;
     _lastFollowed = target;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _map?.animateCamera(CameraUpdate.newCameraPosition(_cameraAt(target)));
+      _map?.animateCamera(
+        CameraUpdate.newCameraPosition(_cameraAt(target)),
+        duration: const Duration(milliseconds: 900),
+      );
     });
   }
 
   Future<void> _openLayers() async {
-    final choice = await showModalBottomSheet<_LayerChoice>(
+    final choice = await showEcoSheet<_LayerChoice>(
       context: context,
       showDragHandle: true,
       builder: (ctx) =>
@@ -502,7 +510,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   }
 
   Future<void> _pickType() async {
-    final picked = await showModalBottomSheet<RunActivityType>(
+    final picked = await showEcoSheet<RunActivityType>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => _TypeSheet(selected: _type),
@@ -510,9 +518,15 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     if (picked != null && mounted) setState(() => _type = picked);
   }
 
-  Set<Polyline> _routeLines(List<RunPoint> path) {
-    if (path.length < 2) return const {};
-    final points = [for (final p in path) p.latLng];
+  /// The recorded path, plus [tail] (the current smoothed position) so the
+  /// line reaches the dot: points are only added once the user is past the
+  /// GPS error from the last one.
+  Set<Polyline> _routeLines(List<RunPoint> path, {LatLng? tail}) {
+    final points = [
+      for (final p in path) p.latLng,
+      if (tail != null && path.isNotEmpty) tail,
+    ];
+    if (points.length < 2) return const {};
     return {
       // Dark casing under a bright line keeps the route readable on both
       // the street map and satellite imagery, like Strava's orange trace.
@@ -678,6 +692,13 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     }
 
     final topInset = MediaQuery.paddingOf(context).top;
+    final mapTop = topInset + 56;
+    const mapBottom = 300.0;
+    // While recording, the camera follows the smoothed position, so the
+    // dot is drawn over the map where the camera target is (it cannot
+    // shake or sit off the line). Otherwise Google's own dot is shown.
+    final ownPuck = phase == RunPhase.recording || phase == RunPhase.paused;
+    final livePosition = ownPuck ? state.lastPosition : null;
 
     return Stack(
       children: [
@@ -685,7 +706,10 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
           child: GoogleMap(
             initialCameraPosition: _cameraAt(_fallbackTarget, zoom: 15),
             mapType: _mapType,
-            polylines: _routeLines(state.path),
+            polylines: _routeLines(
+              state.path,
+              tail: phase == RunPhase.recording ? livePosition : null,
+            ),
             polygons: _greenSpacePolygons(spaces),
             markers: {
               if (state.path.isNotEmpty)
@@ -697,7 +721,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
                   ),
                 ),
             },
-            myLocationEnabled: true,
+            myLocationEnabled: livePosition == null,
             myLocationButtonEnabled: false,
             zoomControlsEnabled: false,
             mapToolbarEnabled: false,
@@ -705,7 +729,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
             buildingsEnabled: true,
             // Keeps the blue dot centred in the part of the map that is
             // not covered by the stats card and the bottom sheet.
-            padding: EdgeInsets.only(top: topInset + 56, bottom: 300),
+            padding: EdgeInsets.only(top: mapTop, bottom: mapBottom),
             onMapCreated: (c) {
               _map = c;
               final target = _lastFollowed;
@@ -713,6 +737,29 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
             },
           ),
         ),
+
+        if (livePosition != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  const half = UserPuck.size / 2;
+                  final centerY =
+                      mapTop + (box.maxHeight - mapTop - mapBottom) / 2;
+                  return Stack(
+                    children: [
+                      Positioned(
+                        left: box.maxWidth / 2 - half,
+                        top: centerY - half,
+                        // The map is north-up (bearing 0).
+                        child: const CompassPuck(),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
 
         // Top: close, history, offline / green-space hints.
         Positioned(

@@ -19,7 +19,8 @@ void main() {
     expect(compareToUsual(7, null), 'Your first checks');
     expect(compareToUsual(7, 7), contains('About'));
     expect(compareToUsual(3, 9), contains('lower'));
-    expect(compareToUsual(13, 7), contains('higher'));
+    expect(compareToUsual(13, 7), 'Higher than your usual');
+    expect(compareToUsual(8, 7), 'A bit higher than your usual');
   });
 
   test('heavy stretch is the last 3 checks at 12 or more', () {
