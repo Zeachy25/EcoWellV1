@@ -67,6 +67,7 @@ class PostCard extends StatelessWidget {
     this.onPlaceTap,
     this.onLikesTap,
     this.edgeToEdge = false,
+    this.fullCaption = false,
   });
 
   final FeedPost post;
@@ -88,6 +89,10 @@ class PostCard extends StatelessWidget {
   /// Full-width section without rounded corners (the Explore feed);
   /// otherwise a rounded card (profile, single post).
   final bool edgeToEdge;
+
+  /// Show the whole caption (the post's own page). In feeds it shows one
+  /// line with "See more", like Facebook.
+  final bool fullCaption;
 
   void _openPhotos(
     BuildContext context,
@@ -228,8 +233,9 @@ class PostCard extends StatelessWidget {
         if (hasCaption)
           Padding(
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 0),
-            child: Text(
-              p.caption!.trim(),
+            child: _Caption(
+              text: p.caption!.trim(),
+              expanded: fullCaption,
               style: TextStyle(
                 fontSize: Responsive.fontSize(context, 15),
                 height: 1.4,
@@ -587,6 +593,109 @@ class _BarButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// A post caption: one line ending in "… See more" when it is longer;
+/// tapping it shows the whole caption.
+class _Caption extends StatefulWidget {
+  const _Caption({
+    required this.text,
+    required this.style,
+    this.expanded = false,
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool expanded;
+
+  @override
+  State<_Caption> createState() => _CaptionState();
+}
+
+class _CaptionState extends State<_Caption> {
+  late bool _expanded = widget.expanded;
+
+  @override
+  void didUpdateWidget(_Caption old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) _expanded = widget.expanded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_expanded) return Text(widget.text, style: widget.style);
+    final more = TextStyle(
+      fontWeight: FontWeight.w700,
+      color: context.eco.textSecondary,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scaler = MediaQuery.textScalerOf(context);
+        final direction = Directionality.of(context);
+        final full = TextPainter(
+          text: TextSpan(text: widget.text, style: widget.style),
+          maxLines: 1,
+          textDirection: direction,
+          textScaler: scaler,
+        )..layout(maxWidth: width);
+        if (!full.didExceedMaxLines) {
+          full.dispose();
+          return Text(widget.text, style: widget.style);
+        }
+        // Room for "… See more" at the end of the one line.
+        const tail = '… ';
+        final tailPainter = TextPainter(
+          text: TextSpan(
+            style: widget.style,
+            children: [
+              const TextSpan(text: tail),
+              TextSpan(text: 'See more', style: more),
+            ],
+          ),
+          textDirection: direction,
+          textScaler: scaler,
+        )..layout();
+        final cut = full
+            .getPositionForOffset(
+              Offset(
+                (width - tailPainter.width).clamp(0, width).toDouble(),
+                full.height / 2,
+              ),
+            )
+            .offset;
+        var shown = widget.text.substring(0, cut.clamp(0, widget.text.length));
+        // Do not end on half a word when a space is close by.
+        final space = shown.lastIndexOf(' ');
+        if (space > shown.length - 12 && space > 0) {
+          shown = shown.substring(0, space);
+        }
+        full.dispose();
+        tailPainter.dispose();
+        return Semantics(
+          button: true,
+          label: '${widget.text}. See more',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _expanded = true),
+            child: Text.rich(
+              TextSpan(
+                style: widget.style,
+                children: [
+                  TextSpan(text: '${shown.trimRight()}$tail'),
+                  TextSpan(text: 'See more', style: more),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+            ),
+          ),
+        );
+      },
     );
   }
 }

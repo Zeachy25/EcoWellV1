@@ -60,18 +60,6 @@ void main() {
     expect(list.map((p) => p.space.id), ['b', 'a']);
   });
 
-  test('hidden gems: very good, few recent visits, not in the top 3', () {
-    final all = [
-      _p('t1', score: 95, recent: 1),
-      _p('t2', score: 93, recent: 1),
-      _p('t3', score: 91, recent: 1),
-      _p('gem', score: 88, recent: 2),
-      _p('busy', score: 86, recent: 20),
-      _p('meh', score: 60, recent: 0),
-    ];
-    expect(hiddenGems(all).map((p) => p.space.id), ['gem']);
-  });
-
   test('filters', () {
     final ranked = [
       _p('calm', quiet: 4.5, tags: ['shade']),

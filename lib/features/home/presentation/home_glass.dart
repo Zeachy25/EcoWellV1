@@ -11,7 +11,7 @@ class _GlassBackdrop extends StatelessWidget {
   final double height;
 
   static Widget _fallback() =>
-      Image.asset('assets/images/f2.jpg', fit: BoxFit.cover);
+      Image.asset('assets/images/f2.png', fit: BoxFit.cover);
 
   @override
   Widget build(BuildContext context) {

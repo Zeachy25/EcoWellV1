@@ -3,7 +3,13 @@ import {
   assertEquals,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
-import { isCrisis, intIn, nearbyNames, parseVisit } from "./input.ts";
+import {
+  intIn,
+  isCrisis,
+  nearbyNames,
+  parseVisit,
+  stressLevel,
+} from "./input.ts";
 
 Deno.test("crisis language is caught in English and Filipino", () => {
   assertEquals(isCrisis("I want to end my life"), true);
@@ -65,4 +71,12 @@ Deno.test("nearby names are capped at 5 and trimmed", () => {
   const names = nearbyNames([" A ", "", 3, "B", "C", "D", "E", "F"]);
   assertEquals(names, ["A", "B", "C", "D", "E"]);
   assertEquals(nearbyNames("not a list"), []);
+});
+
+Deno.test("stress levels match the app", () => {
+  assertEquals(stressLevel(0), "Low");
+  assertEquals(stressLevel(5), "Low");
+  assertEquals(stressLevel(6), "Moderate");
+  assertEquals(stressLevel(10), "Moderate");
+  assertEquals(stressLevel(11), "High");
 });

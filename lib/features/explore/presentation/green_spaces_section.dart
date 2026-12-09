@@ -12,16 +12,14 @@ import '../domain/recommended_place.dart';
 import 'recommended_widgets.dart';
 import 'trending_places_section.dart' show trendingSubtitle;
 
-/// The three place lists on Explore, like Google Maps: "Top rated" (best
-/// Good place score), "Trending" (most visited lately) and "Hidden gems"
-/// (very good, few visitors yet). Busy and good are kept apart on purpose.
+/// The two place lists on Explore, like Google Maps: "Top rated" (best
+/// Good place score) and "Trending" (most visited lately). Busy and good
+/// are kept apart on purpose.
 enum PlaceList {
   top('Top rated', Icons.emoji_events_outlined,
       'Loved by visitors: they felt calmer and rated these highly.'),
   trending('Trending', Icons.local_fire_department_outlined,
-      'Most visited lately. Busy does not always mean calm.'),
-  gems('Hidden gems', Icons.diamond_outlined,
-      'Very good places that few people visit yet.');
+      'Most visited lately. Busy does not always mean calm.');
 
   const PlaceList(this.label, this.icon, this.note);
   final String label;
@@ -75,16 +73,13 @@ class _GreenSpacesSectionState extends ConsumerState<GreenSpacesSection> {
     final Widget row;
     switch (_list) {
       case PlaceList.top:
-      case PlaceList.gems:
-        final places = _list == PlaceList.top ? topRated(all) : hiddenGems(all);
+        final places = topRated(all);
         row = async.isLoading && all.isEmpty
             ? const _Loading()
             : places.isEmpty
-            ? _Empty(
-                _list == PlaceList.top
-                    ? 'Not enough ratings yet. Visit and review places to '
-                          'help others find good ones.'
-                    : 'No hidden gems yet. Check back after more reviews.',
+            ? const _Empty(
+                'Not enough ratings yet. Visit and review places to help '
+                'others find good ones.',
               )
             : _Row(
                 count: places.length,
@@ -92,7 +87,7 @@ class _GreenSpacesSectionState extends ConsumerState<GreenSpacesSection> {
                   place: places[i],
                   width: 168,
                   photoHeight: 104,
-                  badge: _list == PlaceList.top && i < 3,
+                  badge: i < 3,
                 ),
               );
       case PlaceList.trending:

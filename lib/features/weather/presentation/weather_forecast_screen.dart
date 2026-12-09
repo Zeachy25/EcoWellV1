@@ -182,7 +182,7 @@ class _Backdrop extends StatelessWidget {
   final String? photoUrl;
 
   static Widget _fallback() =>
-      Image.asset('assets/images/f2.jpg', fit: BoxFit.cover);
+      Image.asset('assets/images/f2.png', fit: BoxFit.cover);
 
   @override
   Widget build(BuildContext context) {

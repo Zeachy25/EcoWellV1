@@ -3,6 +3,23 @@ enum AiRole { user, assistant }
 /// An exercise the assistant can offer to launch.
 enum AiAction { breathing, grounding }
 
+/// Why the assistant wrote first (null for a normal reply).
+enum AiMessageKind {
+  suggestion('suggestion'),
+  stressCheck('stress_check'),
+  visit('visit');
+
+  const AiMessageKind(this.wire);
+  final String wire;
+
+  static AiMessageKind? fromWire(Object? value) {
+    for (final k in values) {
+      if (k.wire == value) return k;
+    }
+    return null;
+  }
+}
+
 /// One message in the AI coach conversation.
 class AiMessage {
   const AiMessage({
@@ -13,6 +30,8 @@ class AiMessage {
     this.isLocal = false,
     this.isLocalFallback = false,
     this.action,
+    this.kind,
+    this.meta = const {},
   });
 
   final String id;
@@ -30,7 +49,29 @@ class AiMessage {
   /// Optional guided exercise the assistant is inviting the user to start.
   final AiAction? action;
 
+  /// Set when the assistant wrote first (a suggestion, a stress check
+  /// message or a visit summary); null for replies.
+  final AiMessageKind? kind;
+
+  /// What the app shows with a message written first: the suggested place,
+  /// quick replies and the stress check score (supabase/ai_nudges.sql).
+  final Map<String, dynamic> meta;
+
   bool get isUser => role == AiRole.user;
+
+  String? get placeId => meta['place_id'] as String?;
+  String? get placeName => meta['place_name'] as String?;
+
+  /// Quick replies the assistant suggested (written as the user).
+  List<String> get replies => [
+    for (final r in (meta['replies'] as List?) ?? const []) '$r',
+  ];
+
+  /// The stress check this message is about: score (0-16), level word and
+  /// the user's usual score (null when there were too few checks).
+  Map<String, dynamic>? get check => meta['check'] is Map
+      ? Map<String, dynamic>.from(meta['check'] as Map)
+      : null;
 
   static AiAction? actionFromJson(Object? value) {
     switch (value) {
@@ -61,6 +102,10 @@ class AiMessage {
           json['is_local_fallback'] as bool? ??
           (isLocal && role == AiRole.assistant),
       action: actionFromJson(json['action']),
+      kind: AiMessageKind.fromWire(json['kind']),
+      meta: json['meta'] is Map
+          ? Map<String, dynamic>.from(json['meta'] as Map)
+          : const {},
     );
   }
 
@@ -91,6 +136,8 @@ class AiMessage {
     'is_local': isLocal,
     'is_local_fallback': isLocalFallback,
     'action': action?.name,
+    'kind': kind?.wire,
+    if (meta.isNotEmpty) 'meta': meta,
   };
 }
 

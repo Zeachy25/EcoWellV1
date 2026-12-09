@@ -11,6 +11,8 @@ class VisitDetails {
     this.postAnswers,
     this.breathing,
     this.grounding,
+    this.aiSummary,
+    this.aiHelpful,
   });
 
   /// 0-4 each, in question order; null when not found.
@@ -21,6 +23,12 @@ class VisitDetails {
   /// supabase/visit_exercises.sql not run yet).
   final int? breathing;
   final int? grounding;
+
+  /// The assistant's note about this visit (visits.ai_summary), if any.
+  final String? aiSummary;
+
+  /// "Was this helpful?": true, false or null (not rated yet).
+  final bool? aiHelpful;
 
   bool get hasAnswers => preAnswers != null && postAnswers != null;
   bool get hasExercises => breathing != null && grounding != null;
@@ -71,10 +79,37 @@ final visitDetailsProvider = FutureProvider.autoDispose
         // The columns come from visit_exercises.sql.
         logDebug('Could not load the visit exercises: $e');
       }
+      String? aiSummary;
+      bool? aiHelpful;
+      try {
+        Map<String, dynamic>? row;
+        try {
+          row = await client
+              .from('visits')
+              .select('ai_summary, ai_summary_helpful')
+              .eq('id', visitId)
+              .maybeSingle();
+        } on PostgrestException catch (e) {
+          // ai_summary_helpful comes from ai_nudges.sql.
+          if (e.code != '42703') rethrow;
+          row = await client
+              .from('visits')
+              .select('ai_summary')
+              .eq('id', visitId)
+              .maybeSingle();
+        }
+        final text = (row?['ai_summary'] as String?)?.trim() ?? '';
+        aiSummary = text.isEmpty ? null : text;
+        aiHelpful = row?['ai_summary_helpful'] as bool?;
+      } catch (e) {
+        logDebug('Could not load the visit note: $e');
+      }
       return VisitDetails(
         preAnswers: pre,
         postAnswers: post,
         breathing: breathing,
         grounding: grounding,
+        aiSummary: aiSummary,
+        aiHelpful: aiHelpful,
       );
     });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
+import '../../ai/data/ai_inbox.dart';
 import '../../ai/presentation/ai_assets.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
@@ -49,6 +52,9 @@ class _StressCheckScreenState extends ConsumerState<StressCheckScreen> {
       }
       final saved = await repo.save(answers);
       await StressReminder.checkDone();
+      // The assistant writes about the result; it pops out of its bubble
+      // once the user is back (nothing here when AI features are off).
+      unawaited(ref.read(aiNudgesProvider).afterStressCheck(saved.total));
       ref.invalidate(stressChecksProvider);
       if (!mounted) return;
       setState(() {

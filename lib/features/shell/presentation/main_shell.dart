@@ -14,6 +14,7 @@ import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/eco_sheet.dart';
 import '../../../shared/widgets/offline_strip.dart';
+import '../../ai/data/ai_inbox.dart';
 import '../../ai/presentation/ai_chat_head.dart';
 import '../../auth/data/consent_repository.dart';
 import '../../auth/presentation/consent_screen.dart';
@@ -161,6 +162,7 @@ class _MainShellState extends ConsumerState<MainShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_startUp());
       _syncQueuedData(); // anything recorded offline last time
+      _assistantNudges();
       unawaited(ref.read(reminderSchedulerProvider).reschedule());
       if (!ref.read(isOnlineProvider)) _showOfflineNoticeForAWhile();
       // Live hearts, comments and follows: a short alert at the top.
@@ -579,6 +581,7 @@ class _MainShellState extends ConsumerState<MainShell>
     if (!_appResumed) return;
 
     _syncQueuedData();
+    _assistantNudges();
     ref.invalidate(locationAccessProvider);
     ref.invalidate(userPositionProvider);
 
@@ -614,6 +617,15 @@ class _MainShellState extends ConsumerState<MainShell>
     if (_geoSub == null || service.isRunning) return;
     final started = await service.start();
     if (started) logDebug('Geofence started after reconnecting');
+  }
+
+  /// The assistant may write first: this morning's or afternoon's
+  /// suggestion, and a stress check message that waited for the
+  /// connection. Its message pops out of the assistant bubble.
+  void _assistantNudges() {
+    final nudges = ref.read(aiNudgesProvider);
+    unawaited(nudges.retryPending());
+    unawaited(nudges.maybeSuggest());
   }
 
   /// Uploads visits, runs and reviews that were recorded offline. Runs when
@@ -835,6 +847,7 @@ class _MainShellState extends ConsumerState<MainShell>
       if (next) {
         _hideOfflineNotice();
         _syncQueuedData();
+        _assistantNudges();
         unawaited(_restartGeofenceIfStopped());
       } else {
         _showOfflineNoticeForAWhile();

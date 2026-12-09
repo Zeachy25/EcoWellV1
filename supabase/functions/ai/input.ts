@@ -81,3 +81,8 @@ export function nearbyNames(value: unknown): string[] {
     .filter(Boolean)
     .slice(0, 5);
 }
+
+/** PSS-4 level words, the same bands as the app (0-5, 6-10, 11-16). */
+export function stressLevel(score: number): "Low" | "Moderate" | "High" {
+  return score <= 5 ? "Low" : score <= 10 ? "Moderate" : "High";
+}

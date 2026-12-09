@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/pss4.dart';
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../ai/presentation/ai_assets.dart';
 import '../../community/domain/post_attachment.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
@@ -645,6 +648,15 @@ class _SummaryDetails extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (details.aiSummary case final note?) ...[
+          _VisitInsightCard(
+            visitId: visitId,
+            text: note,
+            helpful: details.aiHelpful,
+          ),
+          if (details.hasAnswers || details.hasExercises)
+            const SizedBox(height: 14),
+        ],
         if (details.hasAnswers)
           _AnswersCard(pre: details.preAnswers!, post: details.postAnswers!),
         if (details.hasAnswers && details.hasExercises)
@@ -655,6 +667,128 @@ class _SummaryDetails extends ConsumerWidget {
             grounding: details.grounding!,
           ),
       ],
+    );
+  }
+}
+
+/// The assistant's note about the visit ("Visit insight"), with "Was this
+/// helpful?" (saved with the visit, supabase/ai_nudges.sql).
+class _VisitInsightCard extends StatefulWidget {
+  const _VisitInsightCard({
+    required this.visitId,
+    required this.text,
+    required this.helpful,
+  });
+
+  final String visitId;
+  final String text;
+  final bool? helpful;
+
+  @override
+  State<_VisitInsightCard> createState() => _VisitInsightCardState();
+}
+
+class _VisitInsightCardState extends State<_VisitInsightCard> {
+  late bool? _helpful = widget.helpful;
+
+  Future<void> _rate(bool helpful) async {
+    final before = _helpful;
+    setState(() => _helpful = helpful);
+    try {
+      await Supabase.instance.client.rpc(
+        'rate_visit_summary',
+        params: {'p_visit_id': widget.visitId, 'p_helpful': helpful},
+      );
+    } catch (e) {
+      logDebug('Could not save the note rating: $e');
+      if (mounted) setState(() => _helpful = before);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final green = context.isDarkMode
+        ? const Color(0xFF3DD68C)
+        : AppColors.primaryGreen;
+    Widget thumb(bool up) {
+      final selected = _helpful == up;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: up ? 'Helpful' : 'Not helpful',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _rate(up),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? green.withValues(alpha: 0.12) : null,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: selected ? green : eco.cardBorder),
+            ),
+            child: Icon(
+              up ? Icons.thumb_up_alt_outlined : Icons.thumb_down_alt_outlined,
+              size: 18,
+              color: selected ? green : eco.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ClipOval(
+                child: Image.asset(
+                  AiAssets.icon,
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) =>
+                      Icon(Icons.auto_awesome, color: green, size: 20),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '✦ VISIT INSIGHT',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w800,
+                  color: green,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            widget.text,
+            style: TextStyle(
+              fontSize: 14.5,
+              height: 1.5,
+              color: eco.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                _helpful == null ? 'Was this helpful?' : 'Thanks for the feedback',
+                style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
+              ),
+              const SizedBox(width: 10),
+              thumb(true),
+              const SizedBox(width: 8),
+              thumb(false),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

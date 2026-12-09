@@ -101,24 +101,6 @@ List<RecommendedPlace> topRated(List<RecommendedPlace> all) =>
     [for (final p in all) if (p.enough) p]
       ..sort((a, b) => b.score.compareTo(a.score));
 
-/// "Hidden gems": very good places few people visited lately (at most
-/// [maxRecentVisits] in 30 days), not already in the top 3.
-List<RecommendedPlace> hiddenGems(
-  List<RecommendedPlace> all, {
-  int minScore = 70,
-  int maxRecentVisits = 3,
-}) {
-  final top = topRated(all);
-  final topIds = {for (final p in top.take(3)) p.space.id};
-  return [
-    for (final p in top)
-      if (p.score >= minScore &&
-          p.recentVisits <= maxRecentVisits &&
-          !topIds.contains(p.space.id))
-        p,
-  ];
-}
-
 /// Filters on "See all".
 enum RecommendedFilter {
   all('All'),

@@ -11,10 +11,12 @@ import {
 } from "https://esm.sh/@supabase/supabase-js@2";
 
 import {
+  intIn,
   isCrisis,
   nearbyNames,
   parseVisit,
   shortText,
+  stressLevel,
   type VisitForSummary,
 } from "./input.ts";
 
@@ -157,8 +159,14 @@ const COACH_RESPONSE_SCHEMA = {
 };
 
 interface AiRequestBody {
-  /** "chat" (default) or "visit_summary". */
+  /** "chat" (default), "visit_summary" or "nudge". */
   mode?: unknown;
+  /** For mode "nudge": "suggestion" or "stress_check". */
+  kind?: unknown;
+  /** For kind "stress_check": the score the app just showed (0-16). */
+  check_score?: unknown;
+  /** For kind "suggestion": why the app asks now (usual time, weather). */
+  timing?: unknown;
   message?: unknown;
   nearby?: unknown;
   /** Current weather as short text from the app, e.g. "28°C, partly cloudy". */
@@ -175,6 +183,32 @@ Use the visit numbers you are given. PSS-4 stress scores run from 0 (low) to 16 
 Write 2 or 3 short, warm sentences and about 60 words or fewer: say what changed, then give one gentle, practical suggestion for next time (a time of day, a breathing pause, a quieter spot). Plain text, no headings, no lists, no emojis.
 
 Never diagnose, never mention medication, and do not call the result good or bad. If stress went up, be kind and suggest a calming step.`;
+
+/** Extra rules when the assistant writes first (mode "nudge"). */
+const NUDGE_RULES = `
+
+YOU ARE WRITING FIRST
+The user did not send a message: EcoWell shows your words as a new chat message that pops out of the assistant bubble, like Messenger. Write 1 or 2 short messages, each 1-2 sentences and under 40 words. Sound like a friend checking in, not a notification.
+- Suggestion: the app writes to the user around the time they usually visit a green space, and only when the weather then is good; "Why now" in the App context says so. Use it naturally ("It's almost your usual walk time and it isn't too hot"). Suggest ONE thing that fits right now. If going outside fits the time and weather, name exactly one nearby green space from the App context, copy its name exactly into "place", and say why in a few words (close, quiet, where their stress dropped most, cooler time of day). Otherwise suggest the breathing or grounding exercise and leave "place" empty.
+- Stress check: the user just checked their stress. First say the result in plain words and compare it only with their own usual, never with other people, and never call it good or bad. If it is Moderate or High, offer one step: the breathing or grounding exercise now, or a quiet nearby place later. If it is Low, encourage them, and mention a recent visit only if the App context shows one.
+- "replies": up to 2 short quick replies the user might tap, written as the user (at most 4 words each), for example "Thanks!" or "Something indoors". Do not write "Take me there" or exercise buttons; the app adds those itself.`;
+
+const NUDGE_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    messages: { type: "ARRAY", items: { type: "STRING" } },
+    action: { type: "STRING", enum: ["none", "breathing", "grounding"] },
+    place: { type: "STRING" },
+    replies: { type: "ARRAY", items: { type: "STRING" } },
+  },
+  required: ["messages", "action"],
+};
+
+/** Spacing between nudges of the same kind (protects the daily quota). */
+const NUDGE_GAP_MS: Record<string, number> = {
+  suggestion: 4 * 60 * 60 * 1000,
+  stress_check: 5 * 60 * 1000,
+};
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -394,7 +428,11 @@ Deno.serve(async (request) => {
     return json({ code: "invalid_json", error: "Invalid request." }, 400);
   }
 
-  const mode = body.mode === "visit_summary" ? "visit_summary" : "chat";
+  const mode = body.mode === "visit_summary"
+    ? "visit_summary"
+    : body.mode === "nudge"
+    ? "nudge"
+    : "chat";
 
   const { data: profile } = await admin
     .from("profiles")
@@ -410,6 +448,12 @@ Deno.serve(async (request) => {
 
   if (mode === "visit_summary") {
     return visitSummary(admin, user.id, body, consented, firstName);
+  }
+  if (mode === "nudge") {
+    const streakCount = typeof profile?.streak_count === "number"
+      ? profile.streak_count
+      : 0;
+    return nudge(admin, user.id, body, consented, firstName, streakCount);
   }
 
   const message = typeof body.message === "string"
@@ -458,22 +502,13 @@ Deno.serve(async (request) => {
     .limit(HISTORY_LIMIT);
   const history = ((historyRows ?? []) as ChatRow[]).reverse();
 
-  const context: string[] = [];
-  if (firstName) context.push(`The user's first name is ${firstName}.`);
-  const nearby = nearbyNames(body.nearby);
-  if (nearby.length > 0) {
-    context.push(
-      `Nearby green spaces, nearest first: ${nearby.join("; ")}.`,
-    );
-  }
-  const streak = typeof profile?.streak_count === "number"
-    ? profile.streak_count
-    : 0;
-  if (streak > 0) context.push(`Current visit streak: ${streak} day(s).`);
-  context.push(`Local time: ${manilaNow()}.`);
-  const weather = shortText(body.weather, 160);
-  if (weather) context.push(`Current weather near the user: ${weather}.`);
-  context.push(...await visitContextLines(admin, user.id));
+  const context = await buildContext(
+    admin,
+    user.id,
+    firstName,
+    typeof profile?.streak_count === "number" ? profile.streak_count : 0,
+    body,
+  );
 
   try {
     const coachReply = await callGemini(message, history, context);
@@ -731,7 +766,18 @@ async function visitSummary(
       .eq("id", visit.visitId)
       .eq("user_id", userId);
     if (error) console.error("Could not save the visit summary", error);
-    return json({ summary });
+    // The same note as a chat message from the assistant (it pops out of
+    // the assistant bubble in the app).
+    const messages = await insertAssistantRows(admin, userId, [summary], {
+      kind: "visit",
+      meta: {
+        visit_id: visit.visitId,
+        place_name: visit.placeName,
+        pre_score: visit.preScore,
+        post_score: visit.postScore,
+      },
+    });
+    return json({ summary, messages });
   } catch (error) {
     console.error("Visit summary failed", error);
     await admin.rpc("refund_ai_quota", { p_user_id: userId });
@@ -739,5 +785,235 @@ async function visitSummary(
       { code: errorCode(error), error: "The summary is unavailable right now." },
       503,
     );
+  }
+}
+
+
+/** What the assistant knows: name, places, streak, time, weather, visits. */
+async function buildContext(
+  admin: SupabaseClient,
+  userId: string,
+  firstName: string | null,
+  streak: number,
+  body: AiRequestBody,
+): Promise<string[]> {
+  const context: string[] = [];
+  if (firstName) context.push(`The user's first name is ${firstName}.`);
+  const nearby = nearbyNames(body.nearby);
+  if (nearby.length > 0) {
+    context.push(
+      `Nearby green spaces, nearest first: ${nearby.join("; ")}.`,
+    );
+  }
+  if (streak > 0) context.push(`Current visit streak: ${streak} day(s).`);
+  context.push(`Local time: ${manilaNow()}.`);
+  const weather = shortText(body.weather, 160);
+  if (weather) context.push(`Current weather near the user: ${weather}.`);
+  context.push(...await visitContextLines(admin, userId));
+  return context;
+}
+
+/** Saves assistant messages written first, with their kind and meta. */
+async function insertAssistantRows(
+  admin: SupabaseClient,
+  userId: string,
+  texts: string[],
+  opts: {
+    kind: "suggestion" | "stress_check" | "visit";
+    meta: Record<string, unknown>;
+    action?: AiAction;
+  },
+): Promise<Record<string, unknown>[]> {
+  const stamp = Date.now();
+  const rows = texts.map((content, i) => ({
+    user_id: userId,
+    role: "assistant",
+    content,
+    kind: opts.kind,
+    // Buttons and the place card go with the last message; the stress
+    // check score also with the first (the app shows it above the first).
+    meta: i === texts.length - 1
+      ? opts.meta
+      : opts.meta.check
+      ? { check: opts.meta.check }
+      : null,
+    action: i === texts.length - 1 && opts.action && opts.action !== "none"
+      ? opts.action
+      : null,
+    created_at: new Date(stamp + i).toISOString(),
+  }));
+  const { data, error } = await admin
+    .from("chat_messages")
+    .insert(rows)
+    .select("id, role, content, action, kind, meta, created_at");
+  if (error) {
+    // Most likely supabase/ai_nudges.sql has not been run yet.
+    console.error("Could not save the assistant message", error);
+    return [];
+  }
+  return (data ?? []) as Record<string, unknown>[];
+}
+
+/**
+ * mode "nudge": the assistant writes first. kind "suggestion" (something
+ * to do right now) or "stress_check" (about the check just taken).
+ * Returns the saved messages, or an empty list when it is too soon after
+ * the last one of the same kind.
+ */
+async function nudge(
+  admin: SupabaseClient,
+  userId: string,
+  body: AiRequestBody,
+  consented: boolean,
+  firstName: string | null,
+  streak: number,
+): Promise<Response> {
+  const kind = body.kind === "suggestion" || body.kind === "stress_check"
+    ? body.kind
+    : null;
+  if (!kind) return json({ code: "invalid_kind", error: "Invalid request." }, 400);
+  if (!consented) return consentRequired();
+  if (!GEMINI_API_KEY) return notConfigured();
+
+  const { data: last } = await admin
+    .from("chat_messages")
+    .select("created_at")
+    .eq("user_id", userId)
+    .eq("kind", kind)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (
+    last && Date.now() - Date.parse(String(last.created_at)) < NUDGE_GAP_MS[kind]
+  ) {
+    return json({ messages: [], skipped: "too_soon" });
+  }
+
+  const context = await buildContext(admin, userId, firstName, streak, body);
+  let task: string;
+  let checkMeta: Record<string, unknown> | null = null;
+
+  if (kind === "stress_check") {
+    // The service role bypasses row level security, so filter by user.
+    const { data: checks } = await admin
+      .from("stress_checks")
+      .select("total, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(11);
+    const rows = (checks ?? []) as { total: number; created_at: string }[];
+    const fresh = rows.length > 0 &&
+      Date.now() - Date.parse(rows[0].created_at) < 30 * 60 * 1000;
+    const score = fresh ? rows[0].total : intIn(body.check_score, 0, 16);
+    if (score === null) {
+      return json({ code: "invalid_check", error: "No stress check found." }, 400);
+    }
+    const earlier = (fresh ? rows.slice(1) : rows).map((r) => r.total);
+    const usual = earlier.length >= 2
+      ? Math.round(earlier.reduce((a, b) => a + b, 0) / earlier.length)
+      : null;
+    const level = stressLevel(score);
+    checkMeta = { score, level, usual };
+    task = `The user just finished "Check my stress": PSS-4 score ${score} of 16 (${level} stress). ` +
+      (usual === null
+        ? "This is one of their first checks, so there is no usual yet."
+        : `Their usual from ${earlier.length} earlier checks is ${usual}.`) +
+      " Write to them about it now.";
+  } else {
+    const timing = shortText(body.timing, 300);
+    if (timing) context.push(`Why now: ${timing}`);
+    task = "Write the user a suggestion for right now.";
+  }
+
+  const quota = await takeQuota(admin, userId);
+  if (quota !== "ok") return quotaResponse(quota);
+
+  try {
+    const systemInstruction =
+      `${SYSTEM_PROMPT}${NUDGE_RULES}\n\nApp context:\n${context.join("\n")}`;
+    const raw = await generate(
+      systemInstruction,
+      [{ role: "user", parts: [{ text: task }] }],
+      {
+        temperature: 0.7,
+        maxOutputTokens: 300,
+        responseMimeType: "application/json",
+        responseSchema: NUDGE_RESPONSE_SCHEMA,
+      },
+    );
+    const parsed = parseNudge(raw);
+    if (parsed.messages.length === 0) throw new Error("Empty nudge");
+
+    let place: { id: string; name: string } | null = null;
+    if (parsed.place) {
+      const { data } = await admin
+        .from("green_spaces")
+        .select("id, name")
+        .ilike("name", parsed.place)
+        .limit(1)
+        .maybeSingle();
+      if (data) place = { id: data.id as string, name: data.name as string };
+    }
+
+    const messages = await insertAssistantRows(admin, userId, parsed.messages, {
+      kind,
+      action: parsed.action,
+      meta: {
+        ...(place ? { place_id: place.id, place_name: place.name } : {}),
+        replies: parsed.replies,
+        ...(checkMeta ? { check: checkMeta } : {}),
+      },
+    });
+    if (messages.length === 0) {
+      await admin.rpc("refund_ai_quota", { p_user_id: userId });
+      return json(
+        { code: "not_set_up", error: "Run supabase/ai_nudges.sql first." },
+        503,
+      );
+    }
+    return json({ messages });
+  } catch (error) {
+    console.error("Nudge failed", error);
+    await admin.rpc("refund_ai_quota", { p_user_id: userId });
+    return json(
+      { code: errorCode(error), error: "The AI assistant is unavailable right now." },
+      503,
+    );
+  }
+}
+
+function parseNudge(text: string): {
+  messages: string[];
+  action: AiAction;
+  place: string | null;
+  replies: string[];
+} {
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  try {
+    const data = JSON.parse(cleaned);
+    const list = (v: unknown, max: number, len: number) =>
+      Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === "string")
+          .map((x) => x.trim().slice(0, len))
+          .filter(Boolean)
+          .slice(0, max)
+        : [];
+    const a = typeof data?.action === "string" ? data.action : "none";
+    return {
+      messages: list(data?.messages, 2, 500),
+      action: a === "breathing" || a === "grounding" ? a : "none",
+      place: shortText(data?.place, 100),
+      replies: list(data?.replies, 2, 40),
+    };
+  } catch {
+    return {
+      messages: cleaned ? [cleaned.slice(0, 500)] : [],
+      action: detectAction(cleaned),
+      place: null,
+      replies: [],
+    };
   }
 }
