@@ -359,7 +359,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     final meta = [
       p.author.name,
       timeAgo(p.createdAt),
-      p.placeName,
+      if (p.placeName.trim().isNotEmpty) p.placeName,
       if (p.visitMinutes != null)
         '${formatDuration(p.visitMinutes! * 60.0)} visit',
     ].join(' · ');
@@ -390,7 +390,9 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                caption.isEmpty ? p.placeName : caption,
+                caption.isNotEmpty
+                    ? caption
+                    : (p.placeName.trim().isNotEmpty ? p.placeName : 'Post'),
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,

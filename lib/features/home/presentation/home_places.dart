@@ -12,7 +12,7 @@ class _PlacesSection extends ConsumerStatefulWidget {
   final String searchQuery;
   final bool searchResults;
 
-  /// Left out of the list (the place already shown as "Suggested now").
+  /// Left out of the list (the place already shown as "Nearest green space").
   final String? excludeId;
 
   @override
@@ -608,6 +608,69 @@ class _CardAction extends StatelessWidget {
           shape: const StadiumBorder(),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
+      ),
+    );
+  }
+}
+
+
+/// "Recommended for you": a row of photo cards for the best places to
+/// de-stress (Good place score: how visitors felt, ratings, quiet). Hidden
+/// until at least one place has enough visits and reviews.
+class _RecommendedSection extends ConsumerWidget {
+  const _RecommendedSection({required this.position});
+
+  final Position? position;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final places = topRated(
+      ref.watch(recommendedPlacesProvider).value ?? const [],
+    ).take(8).toList();
+    if (places.isEmpty) return const SizedBox.shrink();
+    final g = context.glass;
+    final pad = Responsive.size(context, 16);
+    return Padding(
+      padding: EdgeInsets.only(bottom: Responsive.size(context, 12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad, 10, 4, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Expanded(
+                  child: _GlassHeading(
+                    'Recommended for you',
+                    subtitle:
+                        'Places where visitors felt calmer and rated highly',
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push<void>('/recommended'),
+                  style: TextButton.styleFrom(foregroundColor: g.accent),
+                  child: const Text('See all'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 212,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: pad),
+              itemCount: places.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, i) => RecommendedCard(
+                place: places[i],
+                glass: true,
+                distanceMeters: distanceTo(places[i].space, position),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

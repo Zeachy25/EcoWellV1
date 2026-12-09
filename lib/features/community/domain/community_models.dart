@@ -1,6 +1,7 @@
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../map/domain/green_space.dart';
+import 'user_place.dart';
 
 class PostAuthor {
   const PostAuthor({required this.id, required this.name, this.avatarUrl});
@@ -60,6 +61,7 @@ class FeedPost {
     this.sharedPlaceId,
     this.sharedPost,
     this.sharedPlace,
+    this.userPlace,
   });
 
   final String id;
@@ -81,8 +83,14 @@ class FeedPost {
   /// The run in this post, if it is a run post.
   final PostRun? run;
 
-  /// False for a run post that was not tagged with a green space.
+  /// False when the post is not tagged with one of EcoWell's green spaces
+  /// (a run without one, or a post with a typed place or no place).
   bool get hasPlace => placeId.isNotEmpty;
+
+  /// A place name to show: a green space or a typed place (not a run's
+  /// title).
+  bool get showsPlaceName =>
+      hasPlace || (run == null && placeName.trim().isNotEmpty);
 
   /// Paths inside the "post-media" storage bucket.
   final List<String> photoPaths;
@@ -99,6 +107,9 @@ class FeedPost {
   final String? sharedPlaceId;
   final FeedPost? sharedPost;
   final GreenSpace? sharedPlace;
+
+  /// A place people added themselves, with a pin (not a green space).
+  final UserPlace? userPlace;
 
   bool get hasVisitStats => visitMinutes != null || stressReduction != null;
 
@@ -136,6 +147,7 @@ class FeedPost {
       sharedPlaceId: sharedPlaceId,
       sharedPost: sharedPost,
       sharedPlace: sharedPlace,
+      userPlace: userPlace,
     );
   }
 
@@ -151,9 +163,10 @@ class FeedPost {
         Map<String, dynamic>.from(j['author'] as Map),
       ),
       placeId: _str(j, 'place_id'),
-      // A run post without a place is named after the run.
-      placeName:
-          (j['place_name'] as String?) ?? run?.title ?? 'Green space',
+      // The green space's name, or a typed place name (the server sends
+      // either as place_name). A run post without a place is named after
+      // the run; a photo post without a place has no name.
+      placeName: (j['place_name'] as String?) ?? run?.title ?? '',
       placeAddress: j['place_address'] as String?,
       placeScore: (j['place_score'] as num?)?.toDouble(),
       quietLevel: _intOrNull(j, 'quiet_level'),
@@ -183,6 +196,7 @@ class FeedPost {
               Map<String, dynamic>.from(j['shared_place'] as Map),
             )
           : null,
+      userPlace: UserPlace.tryParse(j['user_place']),
     );
   }
 }
@@ -481,7 +495,6 @@ class MyDayItem {
     required this.userId,
     required this.authorName,
     required this.photoPath,
-    required this.placeName,
     required this.createdAt,
     required this.expiresAt,
     required this.viewedByMe,
@@ -490,6 +503,7 @@ class MyDayItem {
     this.caption,
     this.visitMinutes,
     this.stressReduction,
+    this.placeName,
   });
 
   final String id;
@@ -500,7 +514,9 @@ class MyDayItem {
   /// Path inside the "post-media" storage bucket.
   final String photoPath;
   final String? caption;
-  final String placeName;
+
+  /// A green space or typed place; null when the story has no place.
+  final String? placeName;
   final int? visitMinutes;
   final int? stressReduction;
   final DateTime createdAt;
@@ -518,7 +534,10 @@ class MyDayItem {
       authorAvatar: j['author_avatar'] as String?,
       photoPath: j['photo_path'] as String,
       caption: j['caption'] as String?,
-      placeName: (j['place_name'] as String?) ?? 'Green space',
+      placeName: switch ((j['place_name'] as String?)?.trim()) {
+        final String name when name.isNotEmpty => name,
+        _ => null,
+      },
       visitMinutes: _intOrNull(j, 'visit_minutes'),
       stressReduction: _intOrNull(j, 'stress_reduction'),
       createdAt: _localTime(j, 'created_at'),

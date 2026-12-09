@@ -1,6 +1,7 @@
-/// A visit that lives on the phone until the server has it. Created when the
-/// user starts a visit without a connection; `VisitSyncService` uploads it as
-/// soon as the network returns.
+/// A visit that lives on the phone until the server has it. Every open visit
+/// is kept here (one started online too, under its server id), so it can be
+/// finished without a connection; `VisitSyncService` uploads it as soon as
+/// the network returns.
 class QueuedVisit {
   const QueuedVisit({
     required this.id,

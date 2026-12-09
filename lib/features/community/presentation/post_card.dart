@@ -12,6 +12,7 @@ import '../domain/community_models.dart';
 import 'post_image_collage.dart';
 import 'share_preview.dart';
 import 'user_avatar.dart';
+import 'user_place_map_sheet.dart';
 
 enum PostMenuAction { delete, report }
 
@@ -157,7 +158,13 @@ class PostCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
+                    // A place people added (with a pin) opens its small map.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: p.userPlace == null
+                          ? null
+                          : () => showUserPlaceMap(context, p.userPlace!),
+                      child: Row(
                       children: [
                         Icon(
                           p.run == null
@@ -173,18 +180,21 @@ class PostCard extends StatelessWidget {
                           child: Text(
                             [
                               if (p.run != null) p.run!.title,
-                              if (p.hasPlace) p.placeName,
+                              if (p.showsPlaceName) p.placeName,
                               postTimeLabel(p.createdAt),
                             ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: Responsive.fontSize(context, 12.5),
-                              color: eco.textSecondary,
+                              color: p.userPlace == null
+                                  ? eco.textSecondary
+                                  : AppColors.mintGreen,
                             ),
                           ),
                         ),
                       ],
+                    ),
                     ),
                   ],
                 ),

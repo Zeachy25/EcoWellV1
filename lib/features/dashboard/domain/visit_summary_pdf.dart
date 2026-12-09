@@ -713,7 +713,8 @@ pw.Widget _stressSection({
           pw.SizedBox(height: 8),
           pw.Center(
             child: _text(
-              'Last check: ${latest.total} out of 16, '
+              'Last check: ${latest.total} · '
+              '${StressLevel.of(latest.total).label}, '
               '${_date(latest.at)} at ${_time(latest.at)}',
               size: 8.5,
               color: _C.muted,

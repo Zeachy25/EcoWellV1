@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config.dart';
 import '../../../core/constants/legal.dart';
 import '../../../core/logger.dart';
+import '../../../core/services/arrival_alert.dart';
 import '../../../core/theme/theme_mode.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
@@ -51,6 +52,7 @@ class SettingsScreen extends ConsumerWidget {
           const _ThemeModeTile(),
           const _Header('Reminders'),
           const _ReminderSettings(),
+          const _ArrivalSoundTile(),
           // The same two choices, in the same words, as the Privacy and
           // Consent page.
           const _Header('Optional consents'),
@@ -253,6 +255,30 @@ class _ThemeModeTile extends ConsumerWidget {
       ),
     );
     if (picked != null) await controller.set(picked);
+  }
+}
+
+/// A chime and two buzzes when you arrive at a green space with the app
+/// open (core/services/arrival_alert.dart).
+class _ArrivalSoundTile extends ConsumerWidget {
+  const _ArrivalSoundTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final on = ref.watch(arrivalSoundProvider);
+    return SwitchListTile(
+      secondary: const Icon(Icons.notifications_active_outlined),
+      title: const Text('Arrival sound'),
+      subtitle: const Text('A chime and a buzz when you reach a green space'),
+      value: on.value ?? true,
+      onChanged: on.isLoading
+          ? null
+          : (v) async {
+              await ref.read(arrivalSoundProvider.notifier).set(v);
+              // Let them hear it when turning it on.
+              if (v) unawaited(ArrivalAlert.play());
+            },
+    );
   }
 }
 

@@ -28,10 +28,13 @@ class HeroBanner extends ConsumerWidget {
 
   /// Shown for places without a photo, so a card never looks empty.
   static const _fallbacks = [
-    'assets/images/bg.jpg',
-    'assets/images/f2.jpg',
-    'assets/images/f3.jpg',
-    'assets/images/f4.jpg',
+    'assets/images/bg.png',
+    'assets/images/f2.png',
+    'assets/images/f3.png',
+    'assets/images/f4.png',
+    'assets/images/f5.png',
+    'assets/images/f6.png',
+    'assets/images/f7.png',
   ];
 
   @override

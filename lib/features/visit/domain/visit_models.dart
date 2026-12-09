@@ -63,10 +63,15 @@ class ActiveVisitInfo {
     required this.placeId,
     required this.placeName,
     required this.entryTime,
+    this.answeredArrival = true,
   });
 
   final String visitId;
   final String placeId;
   final String placeName;
   final DateTime entryTime;
+
+  /// The arrival questions were answered, so the visit really started.
+  /// (Only known for the visit kept on the phone; true otherwise.)
+  final bool answeredArrival;
 }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../dashboard/domain/dashboard_models.dart';
+import '../../visit/domain/stress_band.dart';
 import '../domain/stress_models.dart';
 import '../domain/stress_points.dart';
 import 'stress_widgets.dart';
@@ -126,7 +127,8 @@ class _StressOverTimeState extends State<StressOverTime> {
         if (last != null) ...[
           const SizedBox(height: 10),
           Text(
-            'Last check: ${last.total} out of 16, '
+            'Last check: ${last.total} · '
+            '${StressLevel.of(last.total).label}, '
             '${formatShortDate(last.at)} at ${formatTime(last.at)}',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.5, color: eco.textSecondary),

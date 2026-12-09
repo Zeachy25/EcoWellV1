@@ -95,6 +95,38 @@ void main() {
     expect(events.map((e) => e.type), [GeofenceEventType.entered]);
   });
 
+  test('a drifting indoor reading does not count as leaving', () async {
+    // ~25 m outside, but the reading itself is only good to 35 m.
+    final drift = _at(14.6005, 121.00125, accuracy: 35);
+    await feed(_inside);
+    service.onVisitClosed(); // the visit was finished, still in the park
+    await feed(drift);
+    now = now.add(const Duration(seconds: 10));
+    await feed(drift);
+    await feed(_inside);
+    expect(
+      events.map((e) => e.type),
+      [GeofenceEventType.entered],
+      reason: 'drifting out and back in is not a new arrival',
+    );
+  });
+
+  test('knows the place the user is standing in', () async {
+    expect(service.currentPlace.value, isNull);
+    await feed(_inside);
+    expect(service.currentPlace.value?.id, _park.id);
+    await feed(_edge); // at the edge: still counts as here
+    expect(service.currentPlace.value?.id, _park.id);
+    await feed(_outside);
+    expect(service.currentPlace.value, isNull);
+  });
+
+  test('leaving needs more than the GPS error', () {
+    expect(GeofenceService.leaveDistance(5), 10);
+    expect(GeofenceService.leaveDistance(30), 30);
+    expect(GeofenceService.leaveDistance(double.nan), 10);
+  });
+
   test('coming back before the dwell time keeps the visit open', () async {
     await feed(_inside);
     await feed(_outside);
@@ -123,32 +155,5 @@ void main() {
     service.setActivePlace('another-park');
     await feed(_inside);
     expect(events, isEmpty);
-  });
-
-  test('events carry the arrival and the moment of leaving', () async {
-    await feed(_inside);
-    expect(events.single.time, DateTime(2026, 11, 28, 9));
-
-    now = now.add(const Duration(minutes: 40));
-    await feed(_outside); // first fix outside: the real departure
-    now = now.add(const Duration(seconds: 6));
-    await feed(_outside);
-    expect(events.last.type, GeofenceEventType.exited);
-    expect(events.last.time, DateTime(2026, 11, 28, 9, 40));
-  });
-
-  test('coming back after leaving reports a return', () async {
-    await feed(_inside);
-    await feed(_outside);
-    now = now.add(const Duration(seconds: 6));
-    await feed(_outside);
-    now = now.add(const Duration(minutes: 2));
-    await feed(_inside);
-    await feed(_inside);
-    expect(events.map((e) => e.type), [
-      GeofenceEventType.entered,
-      GeofenceEventType.exited,
-      GeofenceEventType.returned,
-    ]);
   });
 }

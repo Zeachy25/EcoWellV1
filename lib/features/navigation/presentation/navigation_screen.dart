@@ -15,6 +15,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/logger.dart';
+import '../../../core/services/arrival_alert.dart';
 import '../../../core/services/location_hub.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -346,9 +347,13 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     super.dispose();
   }
 
-  void _startVisit() {
+  /// Opens the visit. When the visit screen closes (finished, cancelled or
+  /// left with Back), directions close too: staying here showed "Start
+  /// visit" again, and tapping it asked the arrival questions a second time.
+  Future<void> _startVisit() async {
     _visitStartedFromArrival = true;
-    context.push<void>('/visit', extra: widget.space);
+    await context.push<void>('/visit', extra: widget.space);
+    if (mounted && context.canPop()) context.pop();
   }
 
   bool _isUsablePosition(Position p, {double max = _maxAccuracyMeters}) {
@@ -768,6 +773,8 @@ class _NavigationScreenState extends ConsumerState<NavigationScreen>
     });
 
     if (arrived) {
+      // A chime and two buzzes, so the person notices without looking.
+      unawaited(ArrivalAlert.play());
       // Stop listening. No more fixes come, so the dot must not keep
       // moving at the last speed.
       routeDot.freeze();

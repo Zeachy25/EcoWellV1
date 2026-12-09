@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -43,11 +45,16 @@ class VisitRepository {
   /// [visitMaxAge], is marked abandoned first. An open visit whose first
   /// answers were never given restarts now: it used to keep the time it was
   /// first opened, so the clock could start at 30 minutes.
+  ///
+  /// Every open visit is also kept on the phone (a visit started online
+  /// under its server id). So when the connection drops in the middle of a
+  /// visit, the answers, End visit and Cancel still work, and reopening the
+  /// visit offline continues it instead of asking the questions again.
   Future<ActiveVisit> startOrResume(GreenSpace space) async {
     final uid = _uid;
     final start = DateTime.now();
 
-    // A visit opened offline stays open on the phone until it is synced.
+    // The open visit on the phone (started offline, or online and kept).
     if (uid != null) {
       final queued = await _store.active(uid);
       if (queued != null) {
@@ -72,12 +79,37 @@ class VisitRepository {
 
     if (_connectivity.isOnline) {
       try {
-        return await _startOnline(space, start);
+        final online = await _startOnline(space, start);
+        await _keepOnPhone(online, space);
+        return online;
       } catch (e) {
         logDebug('Start visit online failed, recording offline: $e');
       }
     }
     return _startOffline(space, start);
+  }
+
+  /// Copies a visit opened on the server to the phone ([OfflineVisitStore]).
+  /// A failure only means this visit needs the connection to go on.
+  Future<void> _keepOnPhone(ActiveVisit visit, GreenSpace space) async {
+    final uid = _uid;
+    if (uid == null) return;
+    try {
+      await _store.adopt(
+        QueuedVisit(
+          id: visit.id,
+          userId: uid,
+          placeId: space.id,
+          placeName: space.name,
+          serverVisitId: visit.id,
+          entryTime: visit.entryTime,
+          preAnswers: visit.preAnswers,
+          status: QueuedVisitStatus.inProgress,
+        ),
+      );
+    } catch (e) {
+      logDebug('Could not keep the visit on the phone: $e');
+    }
   }
 
   /// An open visit is resumed only at the same place and while it is not
@@ -86,10 +118,14 @@ class VisitRepository {
       placeId == space.id && !isStaleVisit(entry: entry, now: DateTime.now());
 
   Future<ActiveVisit> _startOnline(GreenSpace space, DateTime start) async {
+    // The newest open visit. Two open rows (another phone, an old bug) used
+    // to make this call fail, and every start then became an offline visit.
     final existing = await _client
         .from('visits')
         .select('id, place_id, entry_time')
         .eq('status', 'in_progress')
+        .order('entry_time', ascending: false)
+        .limit(1)
         .maybeSingle();
 
     if (existing != null) {
@@ -101,6 +137,7 @@ class VisitRepository {
             .select('q1, q2, q3, q4')
             .eq('visit_id', id)
             .eq('type', 'pre')
+            .limit(1)
             .maybeSingle();
         if (pre != null) {
           return ActiveVisit(
@@ -156,12 +193,16 @@ class VisitRepository {
     );
   }
 
-  /// The user tapped Start: the visit's time in nature begins at [time].
-  /// A failure here is not fatal, the finish sends the start time again.
+  /// The visit's time in nature begins at [time] (right after the first
+  /// questions). A failure here is not fatal, the finish sends the start
+  /// time again.
   Future<void> markStarted(String visitId, DateTime time) async {
-    if (await _store.find(visitId) != null) {
+    final queued = await _store.find(visitId);
+    if (queued != null) {
       await _store.setEntryTime(visitId, time);
-      return;
+      final serverId = queued.serverVisitId;
+      if (serverId == null || !_connectivity.isOnline) return;
+      visitId = serverId;
     }
     await _client
         .from('visits')
@@ -169,11 +210,35 @@ class VisitRepository {
         .eq('id', visitId);
   }
 
-  /// Saves the "before" PSS-4 answers (4 numbers, 0-4 each).
+  /// Counts a tap on Start for Breathing or Grounding during the visit, for
+  /// the visit summary (supabase/visit_exercises.sql). Best effort: a tap
+  /// without a connection is not counted.
+  Future<void> recordExercise(String visitId, String exercise) async {
+    try {
+      final queued = await _store.find(visitId);
+      if (queued != null) {
+        final serverId = queued.serverVisitId;
+        if (serverId == null || !_connectivity.isOnline) return;
+        visitId = serverId;
+      }
+      await _client.rpc(
+        'record_visit_exercise',
+        params: {'p_visit_id': visitId, 'p_exercise': exercise},
+      );
+    } catch (e) {
+      logDebug('Could not record the $exercise exercise: $e');
+    }
+  }
+
+  /// Saves the "before" PSS-4 answers (4 numbers, 0-4 each). They are kept
+  /// on the phone first, so they are never lost or asked again when the
+  /// connection drops; online they are uploaded right away.
   Future<void> savePreAssessment(String visitId, List<int> answers) async {
     final queued = await _store.find(visitId);
     if (queued != null) {
       await _store.savePre(visitId, answers);
+      // Not awaited: the visit starts at once, the upload follows.
+      unawaited(_syncQuietly(queued.copyWith(preAnswers: answers)));
       return;
     }
     await _client.from('assessments').insert({
@@ -235,6 +300,12 @@ class VisitRepository {
     final uid = _uid;
     if (uid != null) {
       final queued = await _store.active(uid);
+      if (queued != null &&
+          isStaleVisit(entry: queued.entryTime, now: DateTime.now())) {
+        // Left open for too long (the app was closed): not offered on Home
+        // as "Continue"; it is closed the next time a visit starts.
+        return null;
+      }
       if (queued != null) {
         return ActiveVisitInfo(
           // The server id once it exists, so logs of linked activities
@@ -243,16 +314,29 @@ class VisitRepository {
           placeId: queued.placeId,
           placeName: queued.placeName,
           entryTime: queued.entryTime,
+          answeredArrival: queued.preAnswers != null,
         );
       }
     }
 
-    final row = await _client
-        .from('visits')
-        .select('id, place_id, entry_time, green_spaces(name)')
-        .eq('status', 'in_progress')
-        .maybeSingle();
+    if (!_connectivity.isOnline) return null;
+    Map<String, dynamic>? row;
+    try {
+      row = await _client
+          .from('visits')
+          .select('id, place_id, entry_time, green_spaces(name)')
+          .eq('status', 'in_progress')
+          .order('entry_time', ascending: false)
+          .limit(1)
+          .maybeSingle();
+    } catch (e) {
+      // No connection after all: no open visit is known on the phone.
+      logDebug('Open visit not loaded: $e');
+      return null;
+    }
     if (row == null) return null;
+    final entry = DateTime.parse(row['entry_time'] as String).toLocal();
+    if (isStaleVisit(entry: entry, now: DateTime.now())) return null;
     final place = row['green_spaces'];
     return ActiveVisitInfo(
       visitId: row['id'] as String,
@@ -260,7 +344,7 @@ class VisitRepository {
       placeName: place is Map
           ? ((place['name'] as String?) ?? 'a green space')
           : 'a green space',
-      entryTime: DateTime.parse(row['entry_time'] as String).toLocal(),
+      entryTime: entry,
     );
   }
 

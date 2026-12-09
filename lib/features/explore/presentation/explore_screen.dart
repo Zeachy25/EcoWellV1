@@ -21,7 +21,8 @@ import '../../community/presentation/post_actions.dart';
 import '../../community/presentation/post_card.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../home/data/profile_providers.dart';
-import 'trending_places_section.dart';
+import '../data/recommended_places_repository.dart';
+import 'green_spaces_section.dart';
 
 /// Explore: a community feed of posts from EcoWell users.
 class ExploreScreen extends ConsumerStatefulWidget {
@@ -122,6 +123,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   }
 
   Future<void> _refresh() async {
+    ref.invalidate(recommendedPlacesProvider);
     setState(() => _refreshKey++);
     await Future.wait([_load(), _loadStories(), _loadFollowing()]);
   }
@@ -327,7 +329,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
             // Places to go, on the "For you" tab only.
             if (!_followingOnly) ...[
               const SizedBox(height: 8),
-              TrendingPlacesSection(key: ValueKey('trending$_refreshKey')),
+              GreenSpacesSection(key: ValueKey('places$_refreshKey')),
             ],
 
             // For you / Following

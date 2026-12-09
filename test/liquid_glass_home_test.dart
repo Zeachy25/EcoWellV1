@@ -58,37 +58,39 @@ VisitRecord _visit(DateTime at) => VisitRecord(
 );
 
 void main() {
-  group('pickSuggestedPlace', () {
+  group('pickNearestPlace', () {
     final near = _space('near', 6.95);
     final quietFar = _space('quietFar', 7.05, quiet: 4.6, ratings: 3);
     final quietNear = _space('quietNear', 6.96, quiet: 4.2, ratings: 1);
     final here = _at(6.95, 126.2);
 
-    test('nearest quiet place wins over a nearer noisy one', () {
-      expect(
-        pickSuggestedPlace([near, quietFar, quietNear], here)?.id,
-        'quietNear',
-      );
+    test('the nearest place wins, even over a quieter one farther away', () {
+      expect(pickNearestPlace([quietNear, quietFar, near], here)?.id, 'near');
     });
 
-    test('without quiet places, the nearest', () {
-      expect(pickSuggestedPlace([_space('b', 7.1), near], here)?.id, 'near');
+    test('about as near (within 50 m): the quieter one', () {
+      // 0.0003 degrees of latitude is about 33 m.
+      final quietNextDoor = _space('next', 6.9503, quiet: 4.5, ratings: 2);
+      expect(
+        pickNearestPlace([near, quietNextDoor], here)?.id,
+        'next',
+      );
     });
 
     test('without a location, the quietest', () {
       expect(
-        pickSuggestedPlace([near, quietNear, quietFar], null)?.id,
+        pickNearestPlace([near, quietNear, quietFar], null)?.id,
         'quietFar',
       );
     });
 
-    test('a score with no ratings is not quiet', () {
+    test('a score with no ratings does not count as quiet', () {
       final unrated = _space('unrated', 6.95, quiet: 5);
-      expect(pickSuggestedPlace([unrated, quietFar], here)?.id, 'quietFar');
+      expect(pickNearestPlace([unrated, quietFar], null)?.id, 'quietFar');
     });
 
     test('no places, nothing', () {
-      expect(pickSuggestedPlace(const [], here), isNull);
+      expect(pickNearestPlace(const [], here), isNull);
     });
   });
 

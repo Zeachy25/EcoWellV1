@@ -547,10 +547,8 @@ class _StoryPageState extends State<_StoryPage>
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            _GlassChip(
-                              icon: Icons.location_on,
-                              text: item.placeName,
-                            ),
+                            if (item.placeName case final place?)
+                              _GlassChip(icon: Icons.location_on, text: place),
                             if (visit != null)
                               _GlassChip(
                                 icon: Icons.self_improvement,

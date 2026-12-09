@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/status_bar.dart';
+import '../../../core/utils/keyboard.dart';
 import '../data/community_repository.dart';
 import 'community_consent.dart';
 import 'community_post_details.dart';
@@ -70,15 +71,23 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
     }
   }
 
+  /// Waiting for the keyboard (a second tap on the button is ignored).
+  bool _finishingTyping = false;
+
   Future<void> _share() async {
+    // The keyboard may still hold the last word of the caption.
+    if (_finishingTyping) return;
+    _finishingTyping = true;
+    try {
+      await finishTyping();
+    } finally {
+      _finishingTyping = false;
+    }
+    if (!mounted) return;
     final photo = _photo;
     final details = _details;
     if (photo == null) {
       _showMessage('Choose a photo for your story.');
-      return;
-    }
-    if (details == null) {
-      _showMessage('Choose a location for your story.');
       return;
     }
     if (!await ensureCommunityConsent(context, ref)) return;
@@ -89,12 +98,14 @@ class _CreateMyDayScreenState extends ConsumerState<CreateMyDayScreen> {
       await ref
           .read(communityRepositoryProvider)
           .createMyDay(
-            placeId: details.place.id,
-            placeName: details.place.name,
+            // The place is optional (none, a green space, or a typed one).
+            placeId: details?.place?.id,
+            placeName: details?.placeName,
+            userPlaceId: details?.userPlace?.id,
             caption: _caption.text,
             photo: photo.file,
-            visitMinutes: details.visitMinutes,
-            stressReduction: details.stressReduction,
+            visitMinutes: details?.visitMinutes,
+            stressReduction: details?.stressReduction,
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {

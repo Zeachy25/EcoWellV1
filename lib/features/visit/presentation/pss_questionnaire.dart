@@ -21,7 +21,7 @@ class PssQuestionnaire extends StatefulWidget {
     this.busy = false,
   });
 
-  /// "Before your visit" / "After your visit".
+  /// "You're here" / "Before you go".
   final String eyebrow;
   final String title;
 

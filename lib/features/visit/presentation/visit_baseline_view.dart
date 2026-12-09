@@ -79,8 +79,8 @@ class VisitBaselineView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
                 child: Text(
-                  '0 is the calmest, 16 is the most stress. After your visit '
-                  'you answer the same 4 questions.',
+                  '0 is the calmest, 16 is the most stress. Before you go, '
+                  "you'll answer the same 4 questions.",
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,

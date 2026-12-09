@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../visit/domain/stress_band.dart';
 import '../domain/stress_models.dart';
 
 const _mint = Color(0xFF38B289);
@@ -18,7 +19,8 @@ Color stressColor(int score) => score >= heavyScore
     ? _amber
     : _mint;
 
-/// "7 out of 16" in a ring.
+/// The score in a ring with its meaning under it ("7 · Moderate stress"),
+/// without "out of 16".
 class StressScoreRing extends StatelessWidget {
   const StressScoreRing({super.key, required this.score, this.size = 170});
 
@@ -29,7 +31,9 @@ class StressScoreRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final eco = context.eco;
     return Semantics(
-      label: 'Stress score $score out of 16. Lower means less stress.',
+      label:
+          'Stress score $score, ${StressLevel.of(score).label}. '
+          'Lower means less stress.',
       excludeSemantics: true,
       child: SizedBox(
         width: size,
@@ -53,9 +57,10 @@ class StressScoreRing extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'out of 16',
+                  StressLevel.of(score).label,
                   style: TextStyle(
                     fontSize: size * 0.08,
+                    fontWeight: FontWeight.w700,
                     color: eco.textSecondary,
                   ),
                 ),
@@ -213,7 +218,8 @@ class StressLineChart extends StatelessWidget {
       label: shown.isEmpty
           ? 'No stress checks in this period'
           : '${shown.length} scores from ${formatShortDate(start)} to today. '
-                'Latest ${shown.last.score} out of 16.',
+                'Latest ${shown.last.score}, '
+                '${StressLevel.of(shown.last.score).label}.',
       excludeSemantics: true,
       child: SizedBox(
         height: height,

@@ -117,9 +117,10 @@ class VisitSyncService {
       await _store.attachServerId(visit.id, v.serverVisitId!);
     }
 
-    // The assessment may already exist from an earlier attempt; a duplicate
-    // key (23505) therefore just means "already uploaded".
-    if (v.preAnswers != null) {
+    // The assessment may already exist (uploaded right after the questions,
+    // or by an earlier attempt), so it is only added when missing; a
+    // duplicate key (23505) also just means "already uploaded".
+    if (v.preAnswers != null && !await _hasPre(v.serverVisitId!)) {
       final a = v.preAnswers!;
       try {
         await _client.from('assessments').insert({
@@ -176,6 +177,17 @@ final _uuidPattern = RegExp(
 );
 
 extension on VisitSyncService {
+  /// Whether the visit's "before" answers are already on the server.
+  Future<bool> _hasPre(String serverVisitId) async {
+    final rows = await _client
+        .from('assessments')
+        .select('id')
+        .eq('visit_id', serverVisitId)
+        .eq('type', 'pre')
+        .limit(1);
+    return rows.isNotEmpty;
+  }
+
   /// Creates the `visits` row and returns its id.
   ///
   /// New visits have a UUID as their local id, and the row is created with

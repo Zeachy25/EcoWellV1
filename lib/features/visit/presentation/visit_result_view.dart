@@ -5,7 +5,7 @@ import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../domain/stress_band.dart';
 import '../domain/visit_models.dart';
-import 'stress_charts.dart';
+import 'stress_level_chip.dart';
 import 'visit_scene.dart';
 
 /// Before vs after for a finished visit: the Stress Reduction Score, its band,
@@ -140,7 +140,13 @@ class VisitResultView extends StatelessWidget {
                 style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
               ),
               const SizedBox(height: 16),
-              StressPathChart(before: result.preScore, after: result.postScore),
+              FadeUp(
+                delay: const Duration(milliseconds: 220),
+                child: StressLevelsCard(
+                  before: result.preScore,
+                  after: result.postScore,
+                ),
+              ),
               const SizedBox(height: 16),
               FadeUp(
                 delay: const Duration(milliseconds: 300),
@@ -349,6 +355,175 @@ class _AiSummaryCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "When you arrived 8 · Moderate stress → When you left 4 · Low stress",
+/// what those levels mean, and a small legend. No "of 16".
+class StressLevelsCard extends StatelessWidget {
+  const StressLevelsCard({super.key, required this.before, required this.after});
+
+  final int before;
+  final int after;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final a = StressLevel.of(before);
+    final b = StressLevel.of(after);
+    return SceneCard(
+      padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _ScoreWithLevel(
+                  caption: 'When you arrived',
+                  score: before,
+                  level: a,
+                ),
+              ),
+              ExcludeSemantics(
+                child: Icon(Icons.arrow_forward, color: eco.textTertiary),
+              ),
+              Expanded(
+                child: _ScoreWithLevel(
+                  caption: 'When you left',
+                  score: after,
+                  level: b,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'What ${a == b ? 'this means' : 'these mean'}',
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w800,
+              color: eco.greenInk,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final level in {a, b})
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: level.label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: stressLevelColor(context, level),
+                      ),
+                    ),
+                    TextSpan(text: ' · ${level.meaning}'),
+                  ],
+                ),
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: eco.textSecondary,
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final (i, level) in StressLevel.values.indexed) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    decoration: BoxDecoration(
+                      color: stressLevelColor(
+                        context,
+                        level,
+                      ).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      level.range,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: eco.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreWithLevel extends StatelessWidget {
+  const _ScoreWithLevel({
+    required this.caption,
+    required this.score,
+    required this.level,
+  });
+
+  final String caption;
+  final int score;
+  final StressLevel level;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final color = stressLevelColor(context, level);
+    return Semantics(
+      label: '$caption: $score, ${level.label}',
+      child: ExcludeSemantics(
+        child: Column(
+          children: [
+            Text(
+              caption.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+                color: eco.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$score',
+              style: TextStyle(
+                fontSize: 40,
+                height: 1.1,
+                fontWeight: FontWeight.w800,
+                color: eco.greenInk,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                level.label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

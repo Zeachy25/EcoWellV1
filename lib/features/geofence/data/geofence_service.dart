@@ -55,7 +55,8 @@ class GeofenceService {
   // ---- tuning ----
   static const _enterTolerance =
       10.0; // only used for places without boundaries
-  static const _exitDistance = 10.0; // must be >10m away to count as leaving
+  // Must be >10 m away (and farther than the GPS error) to count as leaving.
+  static const _exitDistance = 10.0;
   static const _maxAccuracy = 40.0; // ignore GPS readings worse than this (m)
   static const Duration _enterDwell =
       Duration.zero; // immediate on polygon enter
@@ -71,6 +72,11 @@ class GeofenceService {
   static const _spacesRefresh = Duration(hours: 1);
 
   final _controller = StreamController<GeofenceEvent>.broadcast();
+
+  /// The green space the user is standing in right now (null = none, or
+  /// not known). Home shows "You're here · Check in" from it. Set on the
+  /// first reading inside, cleared once a reading is clearly outside.
+  final currentPlace = ValueNotifier<GreenSpace?>(null);
   Stream<GeofenceEvent> get events => _controller.stream;
 
   LocationLease? _lease;
@@ -200,6 +206,7 @@ class GeofenceService {
     _triggered.clear();
     _outsideSince = null;
     _exitEmitted = false;
+    currentPlace.value = null;
   }
 
   /// Tell the service which place has an open visit (null = none).
@@ -244,6 +251,10 @@ class GeofenceService {
     if (p.accuracy > _maxAccuracy) return;
     final now = _now();
     double? nearest;
+    // Only clearly outside counts as leaving: farther than the reading's own
+    // error. Indoors a 30 m reading can land 15 m outside while the user has
+    // not moved, which used to look like leaving and arriving again.
+    final leave = leaveDistance(p.accuracy);
 
     for (final s in _spaces) {
       final hasBoundary = s.boundary.length >= 3;
@@ -256,6 +267,7 @@ class GeofenceService {
 
       if (hasBoundary) {
         if (distance == 0) {
+          _setInside(s);
           if (_activePlaceId == s.id) _backInside(s, now);
 
           final readyToTrigger =
@@ -266,7 +278,8 @@ class GeofenceService {
             _controller.add(GeofenceEvent(GeofenceEventType.entered, s, now));
           }
         } else {
-          if (distance > _exitDistance) {
+          if (distance > leave) {
+            _setOutside(s);
             _insideSince.remove(s.id);
             _triggered.remove(s.id);
 
@@ -291,6 +304,7 @@ class GeofenceService {
       if (d <= _enterTolerance) {
         // Inside (or right at the edge)
         final since = _insideSince.putIfAbsent(s.id, () => now);
+        _setInside(s);
 
         if (_activePlaceId == s.id) _backInside(s, now);
 
@@ -303,8 +317,9 @@ class GeofenceService {
           _activePlaceId = s.id;
           _controller.add(GeofenceEvent(GeofenceEventType.entered, s, since));
         }
-      } else if (d > _exitDistance) {
+      } else if (d > leave) {
         // Clearly outside
+        _setOutside(s);
         _insideSince.remove(s.id);
         _triggered.remove(s.id);
 
@@ -325,6 +340,20 @@ class GeofenceService {
     _applyPower();
   }
 
+  void _setInside(GreenSpace s) {
+    if (currentPlace.value?.id != s.id) currentPlace.value = s;
+  }
+
+  void _setOutside(GreenSpace s) {
+    if (currentPlace.value?.id == s.id) currentPlace.value = null;
+  }
+
+  /// How far outside a place a reading must be to count as having left:
+  /// at least [_exitDistance], and at least the reading's accuracy.
+  @visibleForTesting
+  static double leaveDistance(double accuracy) =>
+      accuracy.isFinite && accuracy > _exitDistance ? accuracy : _exitDistance;
+
   /// Inside the open visit's place again. After a reported exit, tells the
   /// app the user came back, so the departure no longer counts.
   void _backInside(GreenSpace s, DateTime now) {
@@ -342,5 +371,6 @@ class GeofenceService {
   void dispose() {
     stop();
     _controller.close();
+    currentPlace.dispose();
   }
 }

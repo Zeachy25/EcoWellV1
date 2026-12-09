@@ -621,9 +621,10 @@ class _GlassStatTiles extends StatelessWidget {
   }
 }
 
-/// "SUGGESTED NOW · Mati Forest Park · 2.4 km · Quiet 4.9" with a go arrow.
-class _SuggestedNow extends StatelessWidget {
-  const _SuggestedNow({required this.place, required this.distance});
+/// "NEAREST GREEN SPACE · Mati Forest Park · 350 m away · Quiet 4.9" with a
+/// go arrow.
+class _NearestPlace extends StatelessWidget {
+  const _NearestPlace({required this.place, required this.distance});
 
   final GreenSpace place;
   final double? distance;
@@ -632,7 +633,7 @@ class _SuggestedNow extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = context.glass;
     final meta = [
-      if (distance != null) formatDistance(distance!),
+      if (distance != null) '${formatDistance(distance!)} away',
       if (place.quietScoreAvg != null && place.quietRatingCount > 0)
         'Quiet ${place.quietScoreAvg!.toStringAsFixed(1)}',
       place.categoryLabel,
@@ -640,7 +641,8 @@ class _SuggestedNow extends StatelessWidget {
     return GlassPanel(
       blur: true,
       onTap: () => context.push<void>('/location/${place.id}', extra: place),
-      semanticLabel: 'Suggested now: ${place.name}. $meta',
+      semanticLabel: '${distance == null ? 'Green space to try' : 'Nearest green space'}: '
+          '${place.name}. $meta',
       child: Row(
         children: [
           Expanded(
@@ -648,7 +650,11 @@ class _SuggestedNow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'SUGGESTED NOW',
+                  // Without a location it is not the nearest, just a good
+                  // one to try.
+                  distance == null
+                      ? 'GREEN SPACE TO TRY'
+                      : 'NEAREST GREEN SPACE',
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: 1.5,

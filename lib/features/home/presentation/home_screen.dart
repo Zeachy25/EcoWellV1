@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,12 +26,17 @@ import '../../community/domain/community_models.dart';
 import '../../community/presentation/share_sheet.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../dashboard/data/dashboard_repository.dart';
+import '../../explore/data/recommended_places_repository.dart';
+import '../../explore/domain/recommended_place.dart';
+import '../../explore/presentation/recommended_widgets.dart';
+import '../../geofence/data/geofence_providers.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../map/domain/place_search.dart';
 import '../../reviews/domain/place_review.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../../stress/presentation/stress_reminder_card.dart';
+import '../../visit/data/recent_visits.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
 import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
@@ -394,6 +400,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     });
   }
 
+  /// The card for the place the user is at, or null for none:
+  /// - a visit whose questions were submitted: "Visit in progress";
+  /// - an open visit without answers, or standing in a place without a
+  ///   visit: "You're here · Check in" (not right after finishing a visit
+  ///   there).
+  Widget? _visitCard(
+    ActiveVisitInfo? active,
+    GreenSpace? here,
+    RecentVisits recent,
+  ) {
+    if (active != null) {
+      return ActiveVisitCard(
+        placeName: active.placeName,
+        inProgress: active.answeredArrival,
+        onTap: () => _resume(context, ref, active),
+      );
+    }
+    if (here == null || recent.finishedRecently(here.id)) return null;
+    return ActiveVisitCard(
+      placeName: here.name,
+      inProgress: false,
+      onTap: () => _checkIn(here),
+    );
+  }
+
+  /// "You're here · Check in": the 4 arrival questions for this place.
+  Future<void> _checkIn(GreenSpace place) async {
+    await context.push<void>('/visit', extra: place);
+    if (mounted) ref.invalidate(activeVisitProvider);
+  }
+
   // --- function: unchanged ---
   Future<void> _resume(
     BuildContext context,
@@ -529,14 +566,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final searching = _query.trim().isNotEmpty;
     final spaces = ref.watch(greenSpacesProvider).value;
     final position = ref.watch(userPositionProvider).value;
-    final suggested = spaces == null
+    final nearest = spaces == null
         ? null
-        : pickSuggestedPlace(spaces, position);
+        : pickNearestPlace(spaces, position);
     final weekVisits = dashData == null
         ? null
         : visitsThisWeek(dashData.recent, DateTime.now());
     final pad = _pad(context);
     final gap = Responsive.size(context, 12);
+    final here = ref.watch(geofenceServiceProvider).currentPlace;
+    final recent = ref.watch(recentVisitsProvider);
 
     void retry() {
       ref.invalidate(profileProvider);
@@ -549,6 +588,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ref.invalidate(dashboardProvider);
       ref.invalidate(weatherProvider);
       ref.invalidate(weatherForecastProvider);
+      ref.invalidate(recommendedPlacesProvider);
       try {
         await ref.read(greenSpacesProvider.future);
       } catch (_) {
@@ -599,17 +639,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           Padding(padding: pad, child: _OfflineBanner(onRetry: retry)),
           SizedBox(height: gap),
         ],
-        // A visit in progress is the most urgent thing on Home.
-        if (active != null) ...[
-          Padding(
-            padding: pad,
-            child: ActiveVisitCard(
-              placeName: active.placeName,
-              onTap: () => _resume(context, ref, active),
-            ),
-          ),
-          SizedBox(height: gap),
-        ],
         if (p != null)
           Padding(
             padding: pad,
@@ -633,16 +662,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             child: _LoadingBar(height: Responsive.size(context, 72)),
           ),
         SizedBox(height: gap),
-        if (suggested != null) ...[
-          Padding(
-            padding: pad,
-            child: _SuggestedNow(
-              place: suggested,
-              distance: distanceTo(suggested, position),
-            ),
-          ),
-          SizedBox(height: gap),
-        ],
+        // The place the user is at (visit in progress, or "You're here ·
+        // Check in") takes the nearest green space's spot.
+        ListenableBuilder(
+          listenable: Listenable.merge([here, recent.changes]),
+          builder: (context, _) {
+            final Widget card;
+            final visitCard = _visitCard(active, here.value, recent);
+            if (visitCard != null) {
+              card = visitCard;
+            } else if (nearest != null) {
+              card = _NearestPlace(
+                place: nearest,
+                distance: distanceTo(nearest, position),
+              );
+            } else {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: EdgeInsets.only(bottom: gap),
+              child: Padding(padding: pad, child: card),
+            );
+          },
+        ),
+        // Good places to de-stress (Good place score), not just busy ones.
+        _RecommendedSection(position: position),
         StressReminderCard(
           ready: dashData != null,
           lastVisit: lastVisit,
@@ -666,7 +710,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
         ),
         SizedBox(height: Responsive.size(context, 12)),
-        _PlacesSection(excludeId: suggested?.id),
+        _PlacesSection(excludeId: nearest?.id),
         // Room for the bottom bar and the + button.
         SizedBox(height: Responsive.size(context, 110)),
       ],
@@ -705,7 +749,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     children: [
                       if (!searching)
                         _GlassBackdrop(
-                          photoUrl: suggested?.photoUrl,
+                          photoUrl: nearest?.photoUrl,
                           height: Responsive.size(context, 540),
                         ),
                       Column(

@@ -68,6 +68,17 @@ class OfflineVisitStore {
     return visit;
   }
 
+  /// Keeps a copy of a visit that was opened on the server, so it can go on
+  /// (answers, End visit, Cancel) even when the connection drops halfway.
+  /// Its id is the server id, so the upload later finds the same row.
+  /// Nothing changes when the phone already has this visit.
+  Future<void> adopt(QueuedVisit visit) async {
+    if (await find(visit.id) != null) return;
+    final open = await active(visit.userId);
+    if (open != null && open.id != visit.id) await abandon(open.id);
+    await _table.insert(await _toRow(visit));
+  }
+
   Future<void> savePre(String id, List<int> answers) async => _table.update(
     id,
     {'pre_answers': await _cipher.encrypt(_encodeAnswers(answers))},

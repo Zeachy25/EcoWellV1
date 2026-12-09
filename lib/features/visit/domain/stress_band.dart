@@ -42,6 +42,49 @@ enum StressBand {
   }
 }
 
+/// What one PSS-4 score means, shown with the score itself before and after
+/// a visit ("8 · Moderate stress"), without "of 16".
+///
+/// PSS-4 has no official cut-offs. These ranges (0-5, 6-10, 11-16) were
+/// approved by the adviser; state them in Chapter 3. EcoWell is not a
+/// diagnostic tool, so the wording describes a feeling, not a condition.
+enum StressLevel {
+  low(
+    'Low stress',
+    '0–5 Low',
+    "You've been feeling mostly in control. Keep doing what helps.",
+  ),
+  moderate(
+    'Moderate stress',
+    '6–10 Moderate',
+    "You've been feeling some pressure lately. Common, and worth a little "
+        'care.',
+  ),
+  high(
+    'High stress',
+    '11–16 High',
+    'A lot has been weighing on you lately. Go easy on yourself, and reach '
+        'out if it stays this way.',
+  );
+
+  const StressLevel(this.label, this.range, this.meaning);
+
+  /// "Moderate stress".
+  final String label;
+
+  /// For the small legend: "6–10 Moderate".
+  final String range;
+
+  /// One plain sentence about what the score means.
+  final String meaning;
+
+  static StressLevel of(int score) {
+    if (score <= 5) return low;
+    if (score <= 10) return moderate;
+    return high;
+  }
+}
+
 /// PSS-4 total (0 to 16) from which stress counts as high after a visit.
 ///
 /// EcoWell is not a diagnostic tool and PSS-4 has no official cut-off: 12

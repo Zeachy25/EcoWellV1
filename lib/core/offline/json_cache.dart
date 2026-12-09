@@ -69,6 +69,7 @@ class JsonCache {
       'following_profiles:',
       'name_clip:',
       'place_review_summary:',
+      'stress_checks:', // health data: "Check my stress" results
     ]);
   }
 }
@@ -105,6 +106,7 @@ abstract final class CacheKeys {
 
   /// "Trending green spaces this week" (totals only, same for everyone).
   static const trendingPlaces = 'trending_places';
+  static const recommendedPlaces = 'recommended_places';
 
   /// Review averages, counts and the user's own review of one place.
   static String placeReviewSummary(String uid, String placeId) =>

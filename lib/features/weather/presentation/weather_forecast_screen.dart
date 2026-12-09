@@ -33,7 +33,7 @@ class WeatherForecastScreen extends ConsumerWidget {
     final list = spaces.value;
     final photo = list == null
         ? null
-        : pickSuggestedPlace(list, position.value)?.photoUrl;
+        : pickNearestPlace(list, position.value)?.photoUrl;
     final topInset = MediaQuery.paddingOf(context).top;
 
     Future<void> refresh() async {

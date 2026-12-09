@@ -27,6 +27,7 @@ import '../features/community/presentation/post_detail_screen.dart';
 import '../features/community/presentation/user_profile_screen.dart';
 import '../features/dashboard/domain/dashboard_models.dart';
 import '../features/dashboard/presentation/visit_detail_screen.dart';
+import '../features/explore/presentation/recommended_screen.dart';
 import '../features/map/domain/green_space.dart';
 import '../features/map/presentation/location_detail_screen.dart';
 import '../features/navigation/presentation/navigation_screen.dart';
@@ -221,6 +222,11 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
     GoRoute(
       path: '/stress-history',
       builder: (_, _) => const StressHistoryScreen(),
+    ),
+    // "See all" for recommended green spaces (Home and Explore).
+    GoRoute(
+      path: '/recommended',
+      builder: (_, _) => const RecommendedScreen(),
     ),
     GoRoute(
       path: '/location/:id',

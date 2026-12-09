@@ -17,6 +17,7 @@ class VisitCompleteView extends StatelessWidget {
     required this.streakGrew,
     required this.onDone,
     this.onShare,
+    this.onSummary,
   });
 
   final VisitResult result;
@@ -27,6 +28,9 @@ class VisitCompleteView extends StatelessWidget {
   /// "Share this visit". Null hides it (a visit still waiting to upload
   /// cannot be posted yet).
   final VoidCallback? onShare;
+
+  /// Opens the visit summary (scores, the 4 answers, exercises used).
+  final VoidCallback? onSummary;
 
   String get _subtitle {
     final r = result.stressReductionScore;
@@ -133,6 +137,18 @@ class VisitCompleteView extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (onSummary != null) ...[
+                      TextButton.icon(
+                        onPressed: onSummary,
+                        style: TextButton.styleFrom(
+                          foregroundColor: eco.accent,
+                          minimumSize: const Size.fromHeight(44),
+                        ),
+                        icon: const Icon(Icons.article_outlined),
+                        label: const Text('See visit summary'),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     if (onShare != null) ...[
                       FilledButton.icon(
                         onPressed: onShare,

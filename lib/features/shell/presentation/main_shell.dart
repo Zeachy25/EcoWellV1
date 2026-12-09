@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/offline/connectivity_service.dart';
+import '../../../core/services/arrival_alert.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -35,15 +36,18 @@ import '../../reminders/data/reminder_scheduler.dart';
 import '../../reviews/data/review_repository.dart';
 import '../../runs/data/run_repository.dart';
 import '../../runs/data/run_sync_service.dart';
+import '../../stress/data/stress_repository.dart';
 import '../../tutorial/data/tour_request.dart';
 import '../../tutorial/data/tutorial_storage.dart';
 import '../../tutorial/presentation/ai_guide.dart';
 import '../../tutorial/presentation/app_help.dart';
 import '../../tutorial/presentation/location_intro_screen.dart';
+import '../../visit/data/recent_visits.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/data/visit_repository.dart';
 import '../../visit/data/visit_sync_service.dart';
 import '../../visit/data/visit_times_store.dart';
+import '../../visit/presentation/arrival_dialog.dart';
 import '../../weather/data/weather_providers.dart';
 
 /// The selected main tab: 0 Home, 1 Explore, 2 Map, 3 Dashboard. Other
@@ -100,7 +104,7 @@ class _MainShellState extends ConsumerState<MainShell>
   bool _guideOpen = false;
 
   StreamSubscription<GeofenceEvent>? _geoSub;
-  StreamSubscription<String>? _tapSub;
+  StreamSubscription<NotificationTap>? _tapSub;
   StreamSubscription<NotificationGroup>? _alertSub;
   bool _appResumed = true;
   bool _visitOpen = false;
@@ -266,15 +270,25 @@ class _MainShellState extends ConsumerState<MainShell>
       final notifications = NotificationService.instance;
       await notifications.init();
       _tapSub ??= notifications.taps.listen(_onNotificationTap);
+      final launchTap = notifications.takeLaunchTap();
+      if (launchTap != null) unawaited(_onNotificationTap(launchTap));
+      await ref.read(recentVisitsProvider).load();
       await notifications.requestPermission();
       if (!mounted) return false;
 
       final service = ref.read(geofenceServiceProvider);
       _geoSub ??= service.events.listen(_onGeofenceEvent);
 
-      // If a visit is still open, remember its place.
-      final active = await ref.read(visitRepositoryProvider).fetchActiveVisit();
-      service.setActivePlace(active?.placeId);
+      // If a visit is still open, remember its place. Offline this must not
+      // stop location watching from starting.
+      try {
+        final active = await ref
+            .read(visitRepositoryProvider)
+            .fetchActiveVisit();
+        service.setActivePlace(active?.placeId);
+      } catch (e) {
+        logDebug('Open visit not loaded: $e');
+      }
 
       final started = await service.start();
       if (started) ref.invalidate(weatherPositionProvider); // refresh weather
@@ -463,12 +477,7 @@ class _MainShellState extends ConsumerState<MainShell>
       return;
     }
     if (e.type == GeofenceEventType.entered) {
-      if (_appResumed) {
-        _openVisit(e.space);
-      } else {
-        _pendingArrival = e.space; // opens when the user comes back
-        NotificationService.instance.showArrival(e.space);
-      }
+      unawaited(_onArrival(e.space));
     } else {
       if (_appResumed) {
         _askToFinish(e.space);
@@ -476,6 +485,91 @@ class _MainShellState extends ConsumerState<MainShell>
         _pendingExit = e.space;
         NotificationService.instance.showExit(e.space);
       }
+    }
+  }
+
+  /// Arrived at a place. EcoWell open: chime, buzz and the arrival pop-up
+  /// ("Check in" / "Maybe later"). In the background or with the screen
+  /// locked: the arrival notification (CHECK IN / LATER), and the pop-up
+  /// when the user comes back to EcoWell.
+  ///
+  /// Nothing when a visit screen is already open, or when a visit here was
+  /// just finished or cancelled, or the user said "Later": then the
+  /// "arrival" is most likely GPS drift while they stand in the place.
+  Future<void> _onArrival(GreenSpace space) async {
+    final service = ref.read(geofenceServiceProvider);
+    final quiet = await ref.read(recentVisitsProvider).quietAt(space.id);
+    if (!mounted) return;
+    if (quiet || visitScreensOpen.value > 0) {
+      // The geofence marked this place as having an open visit; there is
+      // none, so it must not later ask "Leaving ...?" about it.
+      if (visitScreensOpen.value == 0) service.onVisitClosed();
+      logDebug('Arrival at ${space.name} ignored (visit just closed or open)');
+      return;
+    }
+    if (_appResumed) {
+      unawaited(ArrivalAlert.play());
+      await _askToCheckIn(space);
+    } else {
+      _pendingArrival = space; // the pop-up shows when the user comes back
+      unawaited(NotificationService.instance.showArrival(space));
+    }
+  }
+
+  /// The arrival pop-up. Check in opens the 4 questions. Maybe later only
+  /// closes it: no visit starts, Home shows "You're here · Check in" while
+  /// the user is inside, and the pop-up stays away for a while.
+  Future<void> _askToCheckIn(GreenSpace space) async {
+    if (!mounted ||
+        _arrivalDialogOpen ||
+        _visitOpen ||
+        visitScreensOpen.value > 0) {
+      return;
+    }
+    _arrivalDialogOpen = true;
+    var checkIn = false;
+    try {
+      checkIn = await showArrivalDialog(context, space);
+    } finally {
+      _arrivalDialogOpen = false;
+    }
+    if (!mounted) return;
+    unawaited(NotificationService.instance.cancelFor(space.id));
+    if (checkIn) {
+      _openVisit(space);
+    } else {
+      await _checkInLater(space);
+    }
+  }
+
+  /// "Maybe later" / "LATER": no visit, no "Leaving ...?" question later.
+  Future<void> _checkInLater(GreenSpace space) async {
+    await ref.read(recentVisitsProvider).markLater(space.id);
+    if (!mounted) return;
+    ref.read(geofenceServiceProvider).onVisitClosed();
+  }
+
+  /// The arrival pop-up is showing (never two at once).
+  bool _arrivalDialogOpen = false;
+
+  /// Whether the user has a started visit at [placeId] (on the phone or the
+  /// server). A visit whose arrival questions were never answered is closed
+  /// instead: asking to "finish" it would open those questions after the
+  /// user already left. False when it cannot be checked.
+  Future<bool> _hasOpenVisitAt(String placeId) async {
+    final repo = ref.read(visitRepositoryProvider);
+    try {
+      final active = await repo.fetchActiveVisit();
+      if (active == null || active.placeId != placeId) return false;
+      if (!active.answeredArrival) {
+        await repo.abandonVisit(active.visitId);
+        if (mounted) ref.invalidate(activeVisitProvider);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      logDebug('Open visit check failed: $e');
+      return false;
     }
   }
 
@@ -493,10 +587,33 @@ class _MainShellState extends ConsumerState<MainShell>
     _pendingArrival = null;
     _pendingExit = null;
     if (arrival != null) {
-      _openVisit(arrival);
+      unawaited(_showPendingArrival(arrival));
     } else if (exit != null) {
       _askToFinish(exit);
     }
+  }
+
+  /// Back in EcoWell after an arrival in the background: the arrival
+  /// pop-up, unless the user already answered the notification (CHECK IN
+  /// opens the questions, LATER is saved on the phone).
+  Future<void> _showPendingArrival(GreenSpace space) async {
+    // A tap on the notification arrives just after the app resumes; give
+    // it the chance to go first.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted || !_appResumed) return;
+    if (await ref.read(recentVisitsProvider).quietAt(space.id)) return;
+    if (!mounted) return;
+    await _askToCheckIn(space);
+  }
+
+  /// Location watching could not start (no places loaded yet, e.g. the very
+  /// first start without a connection): tries again once back online.
+  Future<void> _restartGeofenceIfStopped() async {
+    final service = ref.read(geofenceServiceProvider);
+    // _geoSub is set once the user allowed location for this app start.
+    if (_geoSub == null || service.isRunning) return;
+    final started = await service.start();
+    if (started) logDebug('Geofence started after reconnecting');
   }
 
   /// Uploads visits, runs and reviews that were recorded offline. Runs when
@@ -512,6 +629,10 @@ class _MainShellState extends ConsumerState<MainShell>
           logDebug('Review sync failed: $e');
           return false;
         });
+    final syncedChecks = await ref
+        .read(stressRepositoryProvider)
+        .flushPending();
+    if (syncedChecks && mounted) ref.invalidate(stressChecksProvider);
     if ((!syncedVisits && !syncedRuns && !syncedReviews) || !mounted) return;
     ref.invalidate(profileProvider); // streak may have changed
     ref.invalidate(dashboardProvider);
@@ -521,31 +642,70 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   /// Opens the visit flow (before questions, or where the visit left off).
+  /// Never on top of a visit screen that is already open (one opened from
+  /// Home, a place's page or directions counts too).
   void _openVisit(GreenSpace space) {
-    if (!mounted || _visitOpen) return;
+    if (!mounted || _visitOpen || visitScreensOpen.value > 0) return;
     _visitOpen = true;
-    NotificationService.instance.cancelAll();
+    // Only this place's alert: cancelAll also removed the scheduled
+    // reminders (visit, streak, stress check).
+    unawaited(NotificationService.instance.cancelFor(space.id));
     context.push<void>('/visit', extra: space).whenComplete(() {
       _visitOpen = false;
       ref.invalidate(activeVisitProvider);
     });
   }
 
-  /// The user tapped an EcoWell notification ("arrival:id" / "exit:id").
-  Future<void> _onNotificationTap(String payload) async {
-    final parts = payload.split(':');
+  /// The user tapped an EcoWell notification ("arrival:id" / "exit:id"),
+  /// or one of its buttons.
+  Future<void> _onNotificationTap(NotificationTap tap) async {
+    final parts = tap.payload.split(':');
     if (parts.length != 2) return;
+    final kind = parts[0];
+    final placeId = parts[1];
     try {
+      // An old "You left" notification for a visit that is already finished
+      // must not start a new visit with the arrival questions.
+      if (kind == 'exit' && !await _hasOpenVisitAt(placeId)) return;
+      if (kind != 'arrival' && kind != 'exit') return;
       final spaces = await ref.read(greenSpacesProvider.future);
-      final match = spaces.where((s) => s.id == parts[1]);
-      if (match.isNotEmpty) _openVisit(match.first);
+      final match = spaces.where((s) => s.id == placeId);
+      if (match.isEmpty || !mounted) return;
+      final space = match.first;
+      if (kind == 'exit') {
+        _pendingExit = null;
+        _openVisit(space);
+        return;
+      }
+      // Arrival: answered here, so the pop-up after resuming is not needed.
+      if (_pendingArrival?.id == placeId) _pendingArrival = null;
+      switch (tap.action) {
+        case arrivalCheckInAction:
+          // Close the pop-up if it is already showing, then the questions.
+          if (_arrivalDialogOpen) {
+            Navigator.of(context, rootNavigator: true).pop(true);
+          }
+          if (!_arrivalDialogOpen) _openVisit(space);
+        case arrivalLaterAction:
+          await _checkInLater(space); // normally saved in the background
+        default:
+          // The notification itself: the pop-up, so the user chooses.
+          await _askToCheckIn(space);
+      }
     } catch (e) {
       logDebug('Notification tap error: $e');
     }
   }
 
   Future<void> _askToFinish(GreenSpace space) async {
-    if (!mounted || _visitOpen) return;
+    if (!mounted || _visitOpen || visitScreensOpen.value > 0) return;
+    // Only for a visit that is still open here. Otherwise "Finish visit"
+    // would start a NEW visit and ask the arrival questions again.
+    if (!await _hasOpenVisitAt(space.id)) {
+      ref.read(geofenceServiceProvider).onVisitClosed();
+      return;
+    }
+    if (!mounted || visitScreensOpen.value > 0) return;
     final finish = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -675,6 +835,7 @@ class _MainShellState extends ConsumerState<MainShell>
       if (next) {
         _hideOfflineNotice();
         _syncQueuedData();
+        unawaited(_restartGeofenceIfStopped());
       } else {
         _showOfflineNoticeForAWhile();
       }

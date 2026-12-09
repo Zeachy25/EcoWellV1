@@ -3,29 +3,31 @@ import 'package:geolocator/geolocator.dart';
 import '../../dashboard/domain/dashboard_models.dart';
 import '../../map/domain/green_space.dart';
 
-/// The one place Home suggests right now: the nearest quiet place (Quiet
-/// Score 4 or more, from at least one rating). Without quiet places it
-/// takes the nearest place; without a location, the quietest.
-GreenSpace? pickSuggestedPlace(List<GreenSpace> spaces, Position? position) {
+/// How close two places must be (metres) to count as "about as near": then
+/// the quieter one is shown.
+const nearestTieMeters = 50.0;
+
+/// The place Home shows as "Nearest green space": the closest one. When two
+/// are about as near (within [nearestTieMeters]) the quieter one wins.
+/// Without a location it takes the quietest (rated) place.
+GreenSpace? pickNearestPlace(List<GreenSpace> spaces, Position? position) {
   if (spaces.isEmpty) return null;
-  double? dist(GreenSpace s) => position == null
-      ? null
-      : Geolocator.distanceBetween(
-          position.latitude,
-          position.longitude,
-          s.lat,
-          s.lng,
-        );
-  bool quiet(GreenSpace s) =>
-      (s.quietScoreAvg ?? 0) >= 4 && s.quietRatingCount > 0;
-  final pool = spaces.where(quiet).toList();
-  final list = [...(pool.isNotEmpty ? pool : spaces)]
-    ..sort((a, b) {
-      final da = dist(a), db = dist(b);
-      if (da != null && db != null) return da.compareTo(db);
-      return (b.quietScoreAvg ?? 0).compareTo(a.quietScoreAvg ?? 0);
-    });
-  return list.first;
+  double quiet(GreenSpace s) =>
+      s.quietRatingCount > 0 ? (s.quietScoreAvg ?? 0) : 0;
+  if (position == null) {
+    return ([...spaces]..sort((a, b) => quiet(b).compareTo(quiet(a)))).first;
+  }
+  double dist(GreenSpace s) => Geolocator.distanceBetween(
+    position.latitude,
+    position.longitude,
+    s.lat,
+    s.lng,
+  );
+  final byDistance = [...spaces]
+    ..sort((a, b) => dist(a).compareTo(dist(b)));
+  final nearest = dist(byDistance.first);
+  final tied = byDistance.where((s) => dist(s) - nearest <= nearestTieMeters);
+  return tied.reduce((best, s) => quiet(s) > quiet(best) ? s : best);
 }
 
 /// Metres from [position] to [s], or null without a location.
