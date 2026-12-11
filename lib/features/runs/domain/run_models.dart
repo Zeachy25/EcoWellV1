@@ -90,6 +90,20 @@ int? paceSecondsPerKm(double distanceMeters, int durationSeconds) {
   return (durationSeconds / (distanceMeters / 1000)).round();
 }
 
+/// Average pace over the time spent moving, so standing still (at a
+/// crossing, on a bench) does not make the pace slower. Falls back to the
+/// total time when there is no moving time (runs saved before it existed).
+int? movingPaceSecondsPerKm(
+  double distanceMeters, {
+  required int? movingSeconds,
+  required int totalSeconds,
+}) {
+  final seconds = movingSeconds != null && movingSeconds > 0
+      ? movingSeconds
+      : totalSeconds;
+  return paceSecondsPerKm(distanceMeters, seconds);
+}
+
 /// Straight-line metres between two GPS points (haversine). Pure Dart so
 /// the domain layer stays testable without the geolocator plugin.
 double metersBetween(double lat1, double lng1, double lat2, double lng2) {
@@ -212,14 +226,20 @@ class RunState {
   final double distanceMeters;
   final List<RunPoint> path;
 
-  /// Most recent GPS reading, for the camera and the blue dot.
+  /// Smoothed position from the latest usable fix (every fix, also while
+  /// standing or paused), for the camera. The recorded [path] uses the
+  /// raw fixes.
   final LatLng? lastPosition;
 
   bool get isTracking =>
       phase == RunPhase.recording || phase == RunPhase.paused;
 
-  int? get avgPaceSecondsPerKm =>
-      paceSecondsPerKm(distanceMeters, elapsedSeconds);
+  /// Distance over moving time: it stays put while the user stands still.
+  int? get avgPaceSecondsPerKm => movingPaceSecondsPerKm(
+    distanceMeters,
+    movingSeconds: movingSeconds,
+    totalSeconds: elapsedSeconds,
+  );
 }
 
 /// A finished (or checkpointed) run as stored on the phone and uploaded
@@ -234,6 +254,7 @@ class RunRecord {
     required this.distanceMeters,
     required this.durationSeconds,
     required this.path,
+    this.movingSeconds,
     this.status = RunStatus.pendingSync,
     this.title,
     this.description,
@@ -251,6 +272,10 @@ class RunRecord {
   /// Active timer seconds (excludes pauses).
   final int durationSeconds;
 
+  /// Part of [durationSeconds] spent moving. Null for runs saved before
+  /// moving time was recorded.
+  final int? movingSeconds;
+
   final List<RunPoint> path;
   final RunStatus status;
 
@@ -266,8 +291,23 @@ class RunRecord {
   /// Notes only the owner can see.
   final String? privateNotes;
 
-  int? get avgPaceSecondsPerKm =>
-      paceSecondsPerKm(distanceMeters, durationSeconds);
+  /// Distance over moving time (total time for older runs).
+  int? get avgPaceSecondsPerKm => movingPaceSecondsPerKm(
+    distanceMeters,
+    movingSeconds: movingSeconds,
+    totalSeconds: durationSeconds,
+  );
+
+  /// Moving time when it differs from the total time (the user stood still
+  /// for a while), so screens only show it when it adds something. Null
+  /// for runs saved before moving time was recorded.
+  int? get shownMovingSeconds {
+    final moving = movingSeconds;
+    if (moving == null || moving <= 0 || moving >= durationSeconds) {
+      return null;
+    }
+    return moving;
+  }
 
   /// The saved title, or the suggested one for older runs without a title.
   String get displayTitle => title ?? defaultRunTitle(startedAt, type);
@@ -277,6 +317,7 @@ class RunRecord {
     RunActivityType? type,
     double? distanceMeters,
     int? durationSeconds,
+    int? movingSeconds,
     List<RunPoint>? path,
     RunStatus? status,
   }) {
@@ -288,6 +329,7 @@ class RunRecord {
       endedAt: endedAt,
       distanceMeters: distanceMeters ?? this.distanceMeters,
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      movingSeconds: movingSeconds ?? this.movingSeconds,
       path: path ?? this.path,
       status: status ?? this.status,
       title: title,
@@ -313,6 +355,7 @@ class RunRecord {
       endedAt: endedAt,
       distanceMeters: distanceMeters,
       durationSeconds: durationSeconds,
+      movingSeconds: movingSeconds,
       path: path,
       status: status,
       title: _clean(title),
@@ -324,9 +367,12 @@ class RunRecord {
 
   /// The payload sent to Supabase (the `runs` table). The client-generated
   /// [id] is included so a retried upload is idempotent. With
-  /// [includeDetails] false the save-screen columns are left out, for a
-  /// server where `supabase/runs.sql` has not been re-run yet.
-  Map<String, Object?> toInsertJson({bool includeDetails = true}) => {
+  /// [includeDetails] or [includeMoving] false those columns are left out,
+  /// for a server where `supabase/runs.sql` has not been re-run yet.
+  Map<String, Object?> toInsertJson({
+    bool includeDetails = true,
+    bool includeMoving = true,
+  }) => {
     'id': id,
     'user_id': userId,
     'activity_type': type.wire,
@@ -336,6 +382,7 @@ class RunRecord {
     'duration_s': durationSeconds,
     'avg_pace_s_per_km': avgPaceSecondsPerKm,
     'path': [for (final p in path) p.toJson()],
+    if (includeMoving) 'moving_s': movingSeconds,
     if (includeDetails) ...{
       'title': title,
       'description': description,
@@ -381,6 +428,7 @@ class RunRecord {
       ).toLocal(),
       distanceMeters: (row['distance_m'] as num?)?.toDouble() ?? 0,
       durationSeconds: (row['duration_s'] as num?)?.toInt() ?? 0,
+      movingSeconds: (row['moving_s'] as num?)?.toInt(),
       path: points,
       status:
           RunStatus.values.asNameMap()[row['status'] as String?] ??

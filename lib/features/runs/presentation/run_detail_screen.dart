@@ -407,6 +407,12 @@ class _StatsRow extends StatelessWidget {
             'Time',
             border: Border(left: divider, right: divider),
           ),
+          if (record.shownMovingSeconds case final moving?)
+            stat(
+              formatTimer(moving),
+              'Moving time',
+              border: Border(right: divider),
+            ),
           stat(
             pace == null ? '-' : formatPace(pace),
             'Avg pace (/km)',

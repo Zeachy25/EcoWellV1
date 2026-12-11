@@ -1,5 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// Feels-like temperature (°C) from which EcoWell treats an hour as too
+/// hot for a relaxed visit: the start of PAGASA's "Extreme caution" heat
+/// index level (33-41°C: heat cramps and heat exhaustion possible).
+const double kHotFeelsLikeC = 33;
+
+/// UV index from which an hour is not suggested: WHO "High" (6-7), where
+/// sun protection becomes essential. Tree shade cuts UV by about half, so
+/// below 6 in the open stays around "Moderate" under the canopy.
+const double kHighUvIndex = 6;
+
 /// Current weather, from Open-Meteo (weather codes follow the WMO table).
 class WeatherData {
   const WeatherData({
@@ -77,7 +87,7 @@ class WeatherData {
       return 'The UV index is very high. Visit early in the morning or late '
           'in the afternoon, and wear a hat.';
     }
-    if (tempC >= 33) {
+    if (feelsLikeC >= kHotFeelsLikeC) {
       return 'It is hot. Bring water and choose a shaded green space.';
     }
     return 'Good conditions for a green space visit. Enjoy your time outside!';
@@ -91,6 +101,7 @@ class WeatherHour {
     required this.code,
     required this.precipitationProbability,
     required this.uvIndex,
+    this.feelsLikeC,
   });
 
   final DateTime time;
@@ -99,6 +110,14 @@ class WeatherHour {
   final int precipitationProbability;
   final double uvIndex;
 
+  /// "Feels like" (Open-Meteo apparent temperature: air temperature with
+  /// humidity and wind), comparable to PAGASA's heat index. Null if the
+  /// forecast did not include it.
+  final double? feelsLikeC;
+
+  /// What the body feels: [feelsLikeC], or the air temperature without it.
+  double get heatC => feelsLikeC ?? temperatureC;
+
   factory WeatherHour.fromJson(Map<String, dynamic> json) => WeatherHour(
     time: DateTime.parse(json['time'] as String),
     temperatureC: (json['temperature_2m'] as num).toDouble(),
@@ -106,6 +125,7 @@ class WeatherHour {
     precipitationProbability:
         (json['precipitation_probability'] as num?)?.toInt() ?? 0,
     uvIndex: (json['uv_index'] as num?)?.toDouble() ?? 0,
+    feelsLikeC: (json['apparent_temperature'] as num?)?.toDouble(),
   );
 
   String get description => weatherDescription(code);
@@ -217,7 +237,14 @@ class WeatherForecast {
       'weather_code',
       'precipitation_probability',
       'uv_index',
+      // Optional (older answers lack it): read per row, not required here.
     ]);
+    final feelsLike = hourly['apparent_temperature'];
+    if (feelsLike is List && feelsLike.length == hourlyRows.length) {
+      for (var i = 0; i < hourlyRows.length; i++) {
+        hourlyRows[i]['apparent_temperature'] = feelsLike[i];
+      }
+    }
     final dailyRows = rows(daily, [
       'time',
       'temperature_2m_max',

@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/logger.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'community_consent.dart';
+import 'liker_update.dart';
 import 'post_card.dart';
 import 'post_discussion_screen.dart';
 import 'post_likers_sheet.dart';
@@ -49,6 +51,12 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       post.copyWith(
         likedByMe: liked,
         likeCount: post.likeCount + (liked ? 1 : -1),
+        likers: likersAfterToggle(
+          ref,
+          post.likers,
+          liked: liked,
+          myId: postRepo.currentUserId,
+        ),
       ),
     );
     try {
@@ -62,6 +70,12 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           current.copyWith(
             likedByMe: !liked,
             likeCount: current.likeCount + (liked ? -1 : 1),
+            likers: likersAfterToggle(
+              ref,
+              current.likers,
+              liked: !liked,
+              myId: postRepo.currentUserId,
+            ),
           ),
         );
       }
@@ -83,6 +97,7 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           current.copyWith(
             likeCount: changed.likeCount,
             likedByMe: changed.likedByMe,
+            likers: changed.likers,
             commentCount: changed.commentCount,
           ),
         );
@@ -146,7 +161,7 @@ mixin PostActions<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   Future<void> _reportPost(FeedPost post) async {
-    final reason = await showModalBottomSheet<String>(
+    final reason = await showEcoSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(

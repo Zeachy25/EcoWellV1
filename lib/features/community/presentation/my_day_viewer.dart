@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/status_bar.dart';
 import '../../../core/utils/format.dart';
@@ -35,10 +36,56 @@ class _MyDayViewerState extends ConsumerState<MyDayViewer> {
 
   CommunityRepository get _repo => ref.read(communityRepositoryProvider);
 
+  /// My Days you hearted, and the heart count of your own.
+  Set<String> _hearted = {};
+  Map<String, int> _heartCounts = {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadHearts());
+  }
+
   @override
   void dispose() {
     _pager.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHearts() async {
+    final ids = [
+      for (final s in widget.stories)
+        for (final i in s.items) i.id,
+    ];
+    try {
+      final r = await _repo.fetchMyDayHearts(ids);
+      if (!mounted) return;
+      setState(() {
+        _hearted = r.mine;
+        _heartCounts = r.counts;
+      });
+    } catch (e) {
+      logDebug('My Day hearts not loaded: $e');
+    }
+  }
+
+  Future<void> _toggleHeart(MyDayItem item) async {
+    final on = !_hearted.contains(item.id);
+    setState(() => on ? _hearted.add(item.id) : _hearted.remove(item.id));
+    try {
+      await _repo.setMyDayHeart(item.id, on);
+    } catch (e) {
+      logDebug('My Day heart error: $e');
+      if (!mounted) return;
+      setState(() => on ? _hearted.remove(item.id) : _hearted.add(item.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            friendlyError(e, action: on ? 'send your heart' : 'remove it'),
+          ),
+        ),
+      );
+    }
   }
 
   void _close() {
@@ -107,6 +154,9 @@ class _MyDayViewerState extends ConsumerState<MyDayViewer> {
               isMine: story.userId == _repo.currentUserId,
               onSeen: _seen,
               onDelete: _delete,
+              hearted: _hearted,
+              heartCounts: _heartCounts,
+              onHeart: _toggleHeart,
               onNextStory: _nextStory,
               onPrevStory: _prevStory,
               onClose: _close,
@@ -126,6 +176,9 @@ class _StoryPage extends StatefulWidget {
     required this.isMine,
     required this.onSeen,
     required this.onDelete,
+    required this.hearted,
+    required this.heartCounts,
+    required this.onHeart,
     required this.onNextStory,
     required this.onPrevStory,
     required this.onClose,
@@ -136,6 +189,9 @@ class _StoryPage extends StatefulWidget {
   final bool isMine;
   final ValueChanged<MyDayItem> onSeen;
   final Future<void> Function(MyDayItem) onDelete;
+  final Set<String> hearted;
+  final Map<String, int> heartCounts;
+  final ValueChanged<MyDayItem> onHeart;
   final VoidCallback onNextStory;
   final bool Function() onPrevStory;
   final VoidCallback onClose;
@@ -273,6 +329,8 @@ class _StoryPageState extends State<_StoryPage>
     final story = widget.story;
     final visit = _visitText(item);
     final hasCaption = item.caption != null && item.caption!.isNotEmpty;
+    final hearts = widget.heartCounts[item.id] ?? 0;
+    final hearted = widget.hearted.contains(item.id);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -461,7 +519,12 @@ class _StoryPageState extends State<_StoryPage>
             bottom: 0,
             child: IgnorePointer(
               child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  56,
+                  widget.isMine ? 16 : 76,
+                  0,
+                ),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
@@ -484,10 +547,8 @@ class _StoryPageState extends State<_StoryPage>
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            _GlassChip(
-                              icon: Icons.location_on,
-                              text: item.placeName,
-                            ),
+                            if (item.placeName case final place?)
+                              _GlassChip(icon: Icons.location_on, text: place),
                             if (visit != null)
                               _GlassChip(
                                 icon: Icons.self_improvement,
@@ -526,6 +587,23 @@ class _StoryPageState extends State<_StoryPage>
                                     fontSize: 12,
                                   ),
                                 ),
+                                if (hearts > 0) ...[
+                                  const SizedBox(width: 14),
+                                  const Icon(
+                                    Icons.favorite,
+                                    size: 15,
+                                    color: Color(0xFFE0566F),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '${formatCount(hearts)} '
+                                    '${hearts == 1 ? 'heart' : 'hearts'}',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -536,6 +614,37 @@ class _StoryPageState extends State<_StoryPage>
               ),
             ),
           ),
+
+          // Heart (other people's My Day)
+          if (!widget.isMine)
+            Positioned(
+              right: 14,
+              bottom: 16 + MediaQuery.viewPaddingOf(context).bottom,
+              child: Material(
+                color: Colors.white.withValues(alpha: 0.15),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: hearted ? 'Remove heart' : 'Heart this My Day',
+                  iconSize: 28,
+                  padding: const EdgeInsets.all(10),
+                  onPressed: () => widget.onHeart(item),
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    transitionBuilder: (child, a) => ScaleTransition(
+                      scale: Tween(begin: 0.6, end: 1.0).animate(
+                        CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                      ),
+                      child: child,
+                    ),
+                    child: Icon(
+                      hearted ? Icons.favorite : Icons.favorite_border,
+                      key: ValueKey(hearted),
+                      color: hearted ? const Color(0xFFE0566F) : Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

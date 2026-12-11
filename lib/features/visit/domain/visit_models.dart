@@ -4,13 +4,27 @@ class ActiveVisit {
     required this.id,
     required this.entryTime,
     required this.hasPre,
+    this.preAnswers,
   });
 
   final String id;
+
+  /// When the visit began: the Start tap (before it, when it was opened).
   final DateTime entryTime;
 
   /// true when the "before" assessment was already saved.
   final bool hasPre;
+
+  /// The "before" answers, when known, so a resumed visit can show its
+  /// starting point again.
+  final List<int>? preAnswers;
+
+  ActiveVisit startedAt(DateTime time) => ActiveVisit(
+    id: id,
+    entryTime: time,
+    hasPre: hasPre,
+    preAnswers: preAnswers,
+  );
 }
 
 /// What the app shows after a visit is finished.
@@ -49,10 +63,15 @@ class ActiveVisitInfo {
     required this.placeId,
     required this.placeName,
     required this.entryTime,
+    this.answeredArrival = true,
   });
 
   final String visitId;
   final String placeId;
   final String placeName;
   final DateTime entryTime;
+
+  /// The arrival questions were answered, so the visit really started.
+  /// (Only known for the visit kept on the phone; true otherwise.)
+  final bool answeredArrival;
 }

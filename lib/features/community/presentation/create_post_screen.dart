@@ -54,7 +54,9 @@ class CreatePostScreen extends ConsumerWidget {
         }
       case null:
         await repo.createPost(
-          placeId: draft.place!.id,
+          placeId: draft.place?.id,
+          placeLabel: draft.placeLabel,
+          userPlaceId: draft.userPlace?.id,
           caption: draft.caption,
           photos: draft.photos,
         );

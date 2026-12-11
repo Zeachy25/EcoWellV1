@@ -21,6 +21,7 @@ import '../../auth/data/consent_repository.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../data/ai_consent_repository.dart';
+import '../data/ai_inbox.dart';
 import '../data/ai_providers.dart';
 import '../domain/ai_message.dart';
 import '../domain/ai_safety.dart';
@@ -28,7 +29,10 @@ import 'ai_assets.dart';
 
 /// Full-screen conversation with the EcoWell AI coach.
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key});
+  const AiChatScreen({super.key, this.initialMessage});
+
+  /// Sent once when the chat opens, e.g. a question from the app tour.
+  final String? initialMessage;
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -41,12 +45,30 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   /// "Not now" on the Consent B card hides it until the next visit here.
   bool _offCardDismissed = false;
 
+  /// The message whose quick replies the user closed with "Not now".
+  String? _repliesClosedFor;
+
+  late final AiInbox _inbox;
+  StreamSubscription<List<AiMessage>>? _arrivalSub;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(_showAiNoticeOnce()),
+    // Everything is read once the chat shows; messages the assistant writes
+    // while it is open are added here instead of popping out of the bubble.
+    _inbox = ref.read(aiInboxProvider);
+    _inbox.chatOpened();
+    _arrivalSub = _inbox.forChat.listen(
+      (m) => ref.read(aiChatControllerProvider.notifier).addArrived(m),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_start()));
+  }
+
+  /// The one-time notice first, then the question the chat was opened with.
+  Future<void> _start() async {
+    await _showAiNoticeOnce();
+    final message = widget.initialMessage;
+    if (message != null && mounted) await _send(message);
   }
 
   /// First time the assistant opens with Consent B on: a short notice of
@@ -96,9 +118,55 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   @override
   void dispose() {
+    _arrivalSub?.cancel();
+    _inbox.chatClosed();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// "Take me there": directions to the place the assistant suggested.
+  Future<void> _openPlace(String placeId) async {
+    try {
+      final spaces = await ref.read(greenSpacesProvider.future);
+      final match = spaces.where((s) => s.id == placeId);
+      if (!mounted) return;
+      if (match.isEmpty) {
+        await context.push('/location/$placeId');
+      } else {
+        await context.push('/navigate', extra: match.first);
+      }
+    } catch (e) {
+      logDebug('Could not open the suggested place: $e');
+    }
+  }
+
+  /// Quick replies under the newest message, when the assistant wrote it
+  /// first and nothing was said after it: its exercise, "Take me there",
+  /// the replies it suggested, and "Not now".
+  List<_QuickReply> _quickReplies(List<AiMessage> messages) {
+    if (messages.isEmpty) return const [];
+    final last = messages.last;
+    if (last.isUser || last.kind == null || _repliesClosedFor == last.id) {
+      return const [];
+    }
+    final action = last.action;
+    final placeId = last.placeId;
+    final out = <_QuickReply>[
+      if (action != null)
+        _QuickReply(
+          action == AiAction.breathing ? 'Start breathing' : 'Start grounding',
+          () => _startAction(action),
+        ),
+      if (placeId != null)
+        _QuickReply('Take me there', () => _openPlace(placeId)),
+      for (final r in last.replies) _QuickReply(r, () => _send(r)),
+    ];
+    if (out.isEmpty) return const [];
+    return [
+      ...out,
+      _QuickReply('Not now', () => setState(() => _repliesClosedFor = last.id)),
+    ];
   }
 
   Future<List<String>> _nearbyContext() async {
@@ -208,11 +276,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     };
   }
 
+  /// The list is built from the bottom up (reverse), so the newest message
+  /// is at offset 0. It stays above the keyboard on its own; this only
+  /// brings it back when the user had scrolled up.
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
+        0,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
@@ -267,6 +338,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ? _EmptyChat(prompts: _quickPrompts, onPrompt: _send)
                 : ListView.builder(
                     controller: _scroll,
+                    // Bottom-up like a messaging app: when the keyboard
+                    // opens and the list gets shorter, the newest messages
+                    // stay in view instead of sliding under the keyboard.
+                    reverse: true,
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.fromLTRB(
@@ -276,18 +351,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       16,
                     ),
                     itemCount: chat.messages.length + (chat.sending ? 1 : 0),
-                    itemBuilder: (context, index) {
+                    itemBuilder: (context, reversedIndex) {
+                      // Index 0 is the bottom of the list (the newest).
+                      final total =
+                          chat.messages.length + (chat.sending ? 1 : 0);
+                      final index = total - 1 - reversedIndex;
                       if (index == chat.messages.length) {
                         return const _TypingBubble();
                       }
+                      final message = chat.messages[index];
+                      final before = index > 0
+                          ? chat.messages[index - 1]
+                          : null;
                       return _MessageBubble(
-                        message: chat.messages[index],
+                        message: message,
                         onAction: _startAction,
+                        // The score card above the first message of a
+                        // stress check batch.
+                        showCheck:
+                            message.check != null &&
+                            !(before?.kind == AiMessageKind.stressCheck &&
+                                before?.check != null),
+                        onPlace: _openPlace,
                       );
                     },
                   ),
           ),
           if (chat.crisis) const _CrisisCard(),
+          _QuickReplies(replies: _quickReplies(chat.messages)),
           _Composer(controller: _input, sending: chat.sending, onSend: _send),
         ],
       ),
@@ -304,22 +395,30 @@ class _ChatTitle extends StatelessWidget {
       children: [
         const _AiAvatar(size: 40, shadow: true),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'EcoWell AI',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            Text(
-              'Your wellness companion',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: context.eco.textSecondary),
-            ),
-          ],
+        // Flexible + ellipsis: no overflow on narrow phones or large text.
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'EcoWell AI',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Your wellness companion',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: context.eco.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -505,10 +604,21 @@ class _EmptyChat extends StatelessWidget {
 }
 
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.onAction});
+  const _MessageBubble({
+    required this.message,
+    required this.onAction,
+    this.showCheck = false,
+    this.onPlace,
+  });
 
   final AiMessage message;
   final ValueChanged<AiAction> onAction;
+
+  /// Show the stress check score card above this message.
+  final bool showCheck;
+
+  /// Opens directions to the place the assistant suggested.
+  final ValueChanged<String>? onPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -539,7 +649,8 @@ class _MessageBubble extends StatelessWidget {
               height: 1.4,
             ),
           ),
-          if (!isUser && message.action != null) ...[
+          // A message written first gets its exercise as a quick reply.
+          if (!isUser && message.action != null && message.kind == null) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () => onAction(message.action!),
@@ -575,16 +686,38 @@ class _MessageBubble extends StatelessWidget {
       ),
     );
 
+    final check = message.check;
+    final placeId = message.placeId;
+    final row = Row(
+      mainAxisAlignment: isUser
+          ? MainAxisAlignment.end
+          : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!isUser) ...[const _AiAvatar(size: 34), const SizedBox(width: 8)],
+        Flexible(child: bubble),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        mainAxisAlignment: isUser
-            ? MainAxisAlignment.end
-            : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!isUser) ...[const _AiAvatar(size: 34), const SizedBox(width: 8)],
-          Flexible(child: bubble),
+          if (showCheck && check != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, bottom: 8),
+              child: _CheckCard(check: check, at: message.createdAt),
+            ),
+          row,
+          if (!isUser && placeId != null && onPlace != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, top: 8),
+              child: _PlaceCard(
+                placeId: placeId,
+                fallbackName: message.placeName ?? 'Suggested place',
+                onDirections: () => onPlace!(placeId),
+              ),
+            ),
         ],
       ),
     );
@@ -863,6 +996,223 @@ class _AiConsentCardState extends ConsumerState<_AiConsentCard> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// "Stress check · Moderate", the time and "your usual: 6", above the
+/// assistant's message about a stress check.
+class _CheckCard extends StatelessWidget {
+  const _CheckCard({required this.check, required this.at});
+
+  final Map<String, dynamic> check;
+  final DateTime at;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final score = (check['score'] as num?)?.toInt() ?? 0;
+    final level = '${check['level'] ?? ''}';
+    final usual = (check['usual'] as num?)?.toInt();
+    final ring = switch (level) {
+      'Low' => AppColors.primaryGreen,
+      'High' => eco.warningText,
+      _ => const Color(0xFFC98A2B),
+    };
+    final time = TimeOfDay.fromDateTime(at).format(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: eco.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: eco.cardBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: ring.withValues(alpha: 0.45), width: 4),
+            ),
+            child: Text(
+              '$score',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Stress check · $level',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: eco.textPrimary,
+                ),
+              ),
+              Text(
+                usual == null ? time : '$time · your usual: $usual',
+                style: TextStyle(fontSize: 11.5, color: eco.textSecondary),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The place the assistant suggested: photo, name, distance and quiet, and
+/// "Get directions".
+class _PlaceCard extends ConsumerWidget {
+  const _PlaceCard({
+    required this.placeId,
+    required this.fallbackName,
+    required this.onDirections,
+  });
+
+  final String placeId;
+  final String fallbackName;
+  final VoidCallback onDirections;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final eco = context.eco;
+    final spaces = ref.watch(greenSpacesProvider).value ?? const [];
+    final match = spaces.where((s) => s.id == placeId);
+    final space = match.isEmpty ? null : match.first;
+    final position = ref.watch(userPositionProvider).value;
+    final meta = <String>[
+      if (space != null && position != null)
+        formatDistance(
+          Geolocator.distanceBetween(
+            position.latitude,
+            position.longitude,
+            space.lat,
+            space.lng,
+          ),
+        ),
+      if (space?.quietScoreAvg != null)
+        'Quiet ${space!.quietScoreAvg!.toStringAsFixed(1)}',
+    ];
+    final photo = (space?.photoUrl ?? '').trim();
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.7,
+      ),
+      child: Material(
+        color: eco.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: eco.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (photo.isNotEmpty)
+              Image.network(
+                photo,
+                height: 96,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    space?.name ?? fallbackName,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: eco.textPrimary,
+                    ),
+                  ),
+                  if (meta.isNotEmpty)
+                    Text(
+                      meta.join(' · '),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: eco.textSecondary,
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: onDirections,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primaryGreen,
+                        foregroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text('Get directions'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickReply {
+  const _QuickReply(this.label, this.onTap);
+  final String label;
+  final VoidCallback onTap;
+}
+
+/// The quick replies above the message box.
+class _QuickReplies extends StatelessWidget {
+  const _QuickReplies({required this.replies});
+
+  final List<_QuickReply> replies;
+
+  @override
+  Widget build(BuildContext context) {
+    if (replies.isEmpty) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      color: context.eco.surface,
+      padding: const EdgeInsets.only(top: 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            for (final r in replies) ...[
+              OutlinedButton(
+                onPressed: r.onTap,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryGreen,
+                  side: const BorderSide(
+                    color: AppColors.primaryGreen,
+                    width: 1.5,
+                  ),
+                  shape: const StadiumBorder(),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(r.label),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
       ),
     );
   }

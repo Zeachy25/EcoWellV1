@@ -69,6 +69,8 @@ class JsonCache {
       'following_profiles:',
       'name_clip:',
       'place_review_summary:',
+      'stress_checks:', // health data: "Check my stress" results
+      'visit_habits:', // visit times and stress results
     ]);
   }
 }
@@ -94,6 +96,10 @@ abstract final class CacheKeys {
   /// The first page of one user's posts (profile timeline, offline).
   static String userPosts(String uid) => 'user_posts:$uid';
 
+  /// Recent visit start times and Stress Reduction Scores (per account),
+  /// for the habit-based "best time outside" line.
+  static String visitHabits(String uid) => 'visit_habits:$uid';
+
   /// People followed by the signed-in user (cached per account).
   static String followingProfiles(String uid) => 'following_profiles:$uid';
 
@@ -105,6 +111,7 @@ abstract final class CacheKeys {
 
   /// "Trending green spaces this week" (totals only, same for everyone).
   static const trendingPlaces = 'trending_places';
+  static const recommendedPlaces = 'recommended_places';
 
   /// Review averages, counts and the user's own review of one place.
   static String placeReviewSummary(String uid, String placeId) =>

@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/config.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/auth_error.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
 import '../data/auth_repository.dart';
+import 'sign_in_transition_screen.dart';
 import 'widgets/auth_form_widgets.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -16,15 +20,37 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
   bool _obscure = true;
 
+  /// Continue with Google was tapped and the browser is opening: only the
+  /// button shows a spinner.
+  bool _googleStarted = false;
+
+  /// The browser covered the app: "Signing in…" replaces the form, so it is
+  /// what the user sees on coming back, until the session arrives and the
+  /// router moves on to the welcome screen.
+  bool _googlePending = false;
+  Timer? _googleTimeout;
+
+  /// After coming back from Google, how long to wait for the session.
+  static const _googleWait = Duration(seconds: 5);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _googleTimeout?.cancel();
     _email.dispose();
     _password.dispose();
     super.dispose();
@@ -46,16 +72,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _signInWithGoogle() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _googleStarted = true;
+    });
     try {
-      await ref.read(authRepositoryProvider).signInWithGoogle();
+      final opened = await ref.read(authRepositoryProvider).signInWithGoogle();
       // The browser opens. After the user finishes, the app returns through
-      // the deep link and the router redirects to /home.
+      // the deep link and the router moves on to the welcome screen.
+      if (!opened) _stopGoogle('Could not open Google sign-in.');
     } catch (e) {
-      _showMessage(friendlyAuthError(e));
+      _stopGoogle(friendlyAuthError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// The browser opened: switch to "Signing in…" while hidden. Back from
+  /// the browser: give the session a moment to arrive. While the browser is
+  /// open (app in the background) nothing times out.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_googleStarted && !_googlePending) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _googleTimeout?.cancel();
+      if (!_googlePending) setState(() => _googlePending = true);
+      return;
+    }
+    if (state != AppLifecycleState.resumed || !_googlePending) return;
+    _googleTimeout?.cancel();
+    _googleTimeout = Timer(_googleWait, () {
+      if (supabase.auth.currentSession == null) {
+        _stopGoogle('Google sign-in was cancelled. Please try again.');
+      }
+    });
+  }
+
+  void _stopGoogle(String message) {
+    _googleTimeout?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _googleStarted = false;
+      _googlePending = false;
+    });
+    _showMessage(message);
   }
 
   void _showMessage(String text) {
@@ -63,9 +124,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  // --- design only: old look ---
   @override
   Widget build(BuildContext context) {
+    if (_googlePending) {
+      return const Scaffold(
+        body: SignInTransitionView(
+          title: 'Signing in…',
+          subtitle: 'Getting your EcoWell ready',
+        ),
+      );
+    }
+
     final fieldTextStyle = TextStyle(
       color: context.eco.textPrimary,
       fontSize: Responsive.fontSize(context, 15),

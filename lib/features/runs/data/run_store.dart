@@ -84,6 +84,7 @@ class RunStore {
     'ended_at': r.endedAt.toUtc().millisecondsSinceEpoch,
     'distance_m': r.distanceMeters,
     'duration_s': r.durationSeconds,
+    'moving_s': r.movingSeconds,
     'path': await _cipher.encrypt(
       jsonEncode([for (final p in r.path) p.toJson()]),
     ),

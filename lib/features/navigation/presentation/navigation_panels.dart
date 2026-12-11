@@ -14,7 +14,7 @@ class LatLngTween extends Tween<LatLng> {
   );
 }
 
-/// Maneuver codes (openrouteservice numbers; Google routes use the same)
+/// Maneuver codes (see `maneuverType` in google_routes_service.dart)
 /// -> icons.
 IconData maneuverIcon(int type) => switch (type) {
   0 => Icons.turn_left,
@@ -34,6 +34,57 @@ IconData maneuverIcon(int type) => switch (type) {
 
 const _forest = Color(0xFF143D2B);
 const _amber = Color(0xFFB45309);
+
+/// Debug builds only: the numbers behind the dot, to read off on a test
+/// walk ("acc 12 m · phone 0.6 · filt 0.2 m/s · still · on route 4 m").
+class _GpsDebugReadout extends StatelessWidget {
+  const _GpsDebugReadout({
+    required this.dot,
+    required this.still,
+    required this.accelRms,
+  });
+  final RouteDot dot;
+  final bool? still;
+  final double? accelRms;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = [
+      'accel ${accelRms?.toStringAsFixed(2) ?? '-'} m/s² · '
+          '${switch (still) {
+            true => 'phone STILL',
+            false => 'phone walking',
+            null => 'no sensor',
+          }}',
+      'acc ${dot.accuracy.toStringAsFixed(0)} m · '
+          'phone ${dot.reportedSpeed.toStringAsFixed(1)} · '
+          'filt ${dot.filteredSpeed.toStringAsFixed(1)} m/s',
+      '${dot.moving ? 'MOVING' : 'resting'} · '
+          'dot ${dot.speed.toStringAsFixed(1)} m/s · '
+          '${dot.predict ? 'started' : 'preview'}',
+      '${dot.onRoute ? 'on route' : 'OFF route'} '
+          '${dot.offRouteMeters.toStringAsFixed(0)} m'
+          '${dot.onLine ? ' · on line' : ''} · '
+          'circle ${dot.drawnAccuracy.toStringAsFixed(0)} m',
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        lines.join('\n'),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontFamily: 'monospace',
+          height: 1.3,
+        ),
+      ),
+    );
+  }
+}
 
 BoxDecoration _cardDecoration(BuildContext context) => BoxDecoration(
   color: context.eco.surface,
@@ -261,7 +312,6 @@ class _PreviewCard extends StatelessWidget {
     required this.mode,
     required this.routesByMode,
     required this.loading,
-    required this.attribution,
     required this.onMode,
     required this.onStart,
     required this.onSteps,
@@ -273,7 +323,6 @@ class _PreviewCard extends StatelessWidget {
   final TravelMode mode;
   final Map<TravelMode, RouteInfo> routesByMode;
   final bool loading;
-  final bool attribution;
   final ValueChanged<TravelMode> onMode;
   final VoidCallback onStart;
   final VoidCallback onSteps;
@@ -429,7 +478,6 @@ class _PreviewCard extends StatelessWidget {
               ),
             ],
           ),
-          if (attribution) const _Attribution(),
         ],
       ),
     );
@@ -446,7 +494,6 @@ class _ProgressCard extends StatelessWidget {
     required this.remainingDistance,
     required this.arrivalTime,
     required this.fraction,
-    required this.attribution,
     required this.onSteps,
     required this.onEnd,
   });
@@ -457,7 +504,6 @@ class _ProgressCard extends StatelessWidget {
   final String remainingDistance;
   final String arrivalTime;
   final double fraction;
-  final bool attribution;
   final VoidCallback onSteps;
   final VoidCallback onEnd;
 
@@ -552,7 +598,6 @@ class _ProgressCard extends StatelessWidget {
               ),
             ],
           ),
-          if (attribution) const _Attribution(),
         ],
       ),
     );
@@ -758,24 +803,6 @@ class _StepsSheet extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// Required credit when the route came from openrouteservice.
-class _Attribution extends StatelessWidget {
-  const _Attribution();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Text(
-        'Routes © openrouteservice.org | '
-        'Map data © OpenStreetMap contributors',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 10, color: context.eco.textTertiary),
       ),
     );
   }

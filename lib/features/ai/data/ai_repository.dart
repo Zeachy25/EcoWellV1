@@ -18,6 +18,20 @@ class AiRepository {
 
   String get _cacheKey => CacheKeys.aiChat(_uid);
 
+  final _arrivals = StreamController<List<AiMessage>>.broadcast();
+
+  /// Messages the assistant wrote first (a suggestion, a stress check
+  /// message or a visit summary), as they arrive. The assistant bubble
+  /// shows them as a preview with a count; an open chat adds them.
+  Stream<List<AiMessage>> get arrivals => _arrivals.stream;
+
+  void _arrived(List<AiMessage> messages) {
+    if (messages.isEmpty || _arrivals.isClosed) return;
+    _arrivals.add(messages);
+  }
+
+  void dispose() => _arrivals.close();
+
   /// Messages saved on this phone, available immediately and offline.
   Future<List<AiMessage>> loadCachedHistory() async {
     if (_uid.isEmpty) return const [];
@@ -34,15 +48,7 @@ class AiRepository {
     final cached = await loadCachedHistory();
     if (_uid.isEmpty) return cached;
     try {
-      final rows =
-          await _client
-                  .from('chat_messages')
-                  .select('id, role, content, action, created_at')
-                  .eq('user_id', _uid)
-                  .order('created_at', ascending: true)
-                  .limit(100)
-                  .timeout(const Duration(seconds: 8))
-              as List<dynamic>;
+      final rows = await _historyRows();
 
       final server = [
         for (final row in rows)
@@ -60,6 +66,71 @@ class AiRepository {
       logDebug('AI history fetch failed, using saved copy: $e');
       return cached;
     }
+  }
+
+  /// The last 100 messages. Falls back to the older columns when
+  /// supabase/ai_nudges.sql (kind, meta) has not been run yet.
+  Future<List<dynamic>> _historyRows() async {
+    Future<List<dynamic>> load(String columns) async =>
+        await _client
+                .from('chat_messages')
+                .select(columns)
+                .eq('user_id', _uid)
+                .order('created_at', ascending: true)
+                .limit(100)
+                .timeout(const Duration(seconds: 8))
+            as List<dynamic>;
+    try {
+      return await load('id, role, content, action, kind, meta, created_at');
+    } on PostgrestException catch (e) {
+      if (e.code != '42703') rethrow; // 42703: column does not exist
+      return load('id, role, content, action, created_at');
+    }
+  }
+
+  /// The assistant writes first: [kind] 'suggestion' (something to do now)
+  /// or 'stress_check' (about the check with [checkScore] just taken).
+  /// Returns the saved messages; empty when AI features are off, it is
+  /// too soon after the last one, or the service is unavailable.
+  Future<List<AiMessage>> nudge({
+    required AiMessageKind kind,
+    List<String> nearby = const [],
+    String? weather,
+    int? checkScore,
+    String? timing,
+  }) async {
+    if (_uid.isEmpty || kind == AiMessageKind.visit) return const [];
+    try {
+      final response = await _client.functions
+          .invoke(
+            'ai',
+            body: {
+              'mode': 'nudge',
+              'kind': kind.wire,
+              'nearby': nearby,
+              'weather': ?weather,
+              'check_score': ?checkScore,
+              'timing': ?timing,
+            },
+          )
+          .timeout(const Duration(seconds: 35));
+      final messages = _messagesFrom(response.data);
+      _arrived(messages);
+      return messages;
+    } catch (e) {
+      logDebug('Assistant message (${kind.wire}) not sent: $e');
+      rethrow;
+    }
+  }
+
+  List<AiMessage> _messagesFrom(Object? data) {
+    if (data is! Map) return const [];
+    final rows = data['messages'];
+    if (rows is! List) return const [];
+    return [
+      for (final row in rows)
+        if (row is Map) AiMessage.fromJson(Map<String, dynamic>.from(row)),
+    ];
   }
 
   Future<void> cacheMessages(List<AiMessage> messages) async {
@@ -157,6 +228,8 @@ class AiRepository {
             },
           )
           .timeout(const Duration(seconds: 30));
+      // The same note also arrives as a chat message from the assistant.
+      _arrived(_messagesFrom(response.data));
       final summary = (response.data is Map)
           ? (response.data as Map)['summary']
           : null;
@@ -214,6 +287,11 @@ class AiRepository {
   }
 }
 
-final aiRepositoryProvider = Provider<AiRepository>(
-  (ref) => AiRepository(Supabase.instance.client, ref.watch(jsonCacheProvider)),
-);
+final aiRepositoryProvider = Provider<AiRepository>((ref) {
+  final repo = AiRepository(
+    Supabase.instance.client,
+    ref.watch(jsonCacheProvider),
+  );
+  ref.onDispose(repo.dispose);
+  return repo;
+});

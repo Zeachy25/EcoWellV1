@@ -1,6 +1,7 @@
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../map/domain/green_space.dart';
+import 'user_place.dart';
 
 class PostAuthor {
   const PostAuthor({required this.id, required this.name, this.avatarUrl});
@@ -19,15 +20,20 @@ class PostAuthor {
 }
 
 class Liker {
-  const Liker({required this.name, this.avatarUrl});
+  const Liker({required this.name, this.avatarUrl, this.userId});
 
   final String name;
   final String? avatarUrl;
+
+  /// Who this is, when the server sends it (`id` or `user_id`). Lets an
+  /// unlike take the right avatar off the post at once.
+  final String? userId;
 
   factory Liker.fromJson(Map<String, dynamic> j) {
     return Liker(
       name: _displayName(j['name'], 'Someone'),
       avatarUrl: j['avatar_url'] as String?,
+      userId: (j['id'] ?? j['user_id']) as String?,
     );
   }
 }
@@ -55,6 +61,7 @@ class FeedPost {
     this.sharedPlaceId,
     this.sharedPost,
     this.sharedPlace,
+    this.userPlace,
   });
 
   final String id;
@@ -76,8 +83,14 @@ class FeedPost {
   /// The run in this post, if it is a run post.
   final PostRun? run;
 
-  /// False for a run post that was not tagged with a green space.
+  /// False when the post is not tagged with one of EcoWell's green spaces
+  /// (a run without one, or a post with a typed place or no place).
   bool get hasPlace => placeId.isNotEmpty;
+
+  /// A place name to show: a green space or a typed place (not a run's
+  /// title).
+  bool get showsPlaceName =>
+      hasPlace || (run == null && placeName.trim().isNotEmpty);
 
   /// Paths inside the "post-media" storage bucket.
   final List<String> photoPaths;
@@ -95,6 +108,9 @@ class FeedPost {
   final FeedPost? sharedPost;
   final GreenSpace? sharedPlace;
 
+  /// A place people added themselves, with a pin (not a green space).
+  final UserPlace? userPlace;
+
   bool get hasVisitStats => visitMinutes != null || stressReduction != null;
 
   bool get isShare => sharedPostId != null || sharedPlaceId != null;
@@ -103,7 +119,12 @@ class FeedPost {
       (sharedPostId != null && sharedPost == null) ||
       (sharedPlaceId != null && sharedPlace == null);
 
-  FeedPost copyWith({int? likeCount, int? commentCount, bool? likedByMe}) {
+  FeedPost copyWith({
+    int? likeCount,
+    int? commentCount,
+    bool? likedByMe,
+    List<Liker>? likers,
+  }) {
     return FeedPost(
       id: id,
       createdAt: createdAt,
@@ -114,7 +135,7 @@ class FeedPost {
       likeCount: likeCount ?? this.likeCount,
       commentCount: commentCount ?? this.commentCount,
       likedByMe: likedByMe ?? this.likedByMe,
-      likers: likers,
+      likers: likers ?? this.likers,
       caption: caption,
       placeAddress: placeAddress,
       placeScore: placeScore,
@@ -126,6 +147,7 @@ class FeedPost {
       sharedPlaceId: sharedPlaceId,
       sharedPost: sharedPost,
       sharedPlace: sharedPlace,
+      userPlace: userPlace,
     );
   }
 
@@ -141,9 +163,10 @@ class FeedPost {
         Map<String, dynamic>.from(j['author'] as Map),
       ),
       placeId: _str(j, 'place_id'),
-      // A run post without a place is named after the run.
-      placeName:
-          (j['place_name'] as String?) ?? run?.title ?? 'Green space',
+      // The green space's name, or a typed place name (the server sends
+      // either as place_name). A run post without a place is named after
+      // the run; a photo post without a place has no name.
+      placeName: (j['place_name'] as String?) ?? run?.title ?? '',
       placeAddress: j['place_address'] as String?,
       placeScore: (j['place_score'] as num?)?.toDouble(),
       quietLevel: _intOrNull(j, 'quiet_level'),
@@ -173,6 +196,7 @@ class FeedPost {
               Map<String, dynamic>.from(j['shared_place'] as Map),
             )
           : null,
+      userPlace: UserPlace.tryParse(j['user_place']),
     );
   }
 }
@@ -226,11 +250,17 @@ class PostComment {
     this.authorAvatar,
     this.likeCount = 0,
     this.likedByMe = false,
+    this.parentId,
   });
 
   final String id;
   final String userId;
   final String authorName;
+
+  /// The top-level comment this one replies to; null for a top-level
+  /// comment. Replies to a reply hang under the same top-level comment.
+  final String? parentId;
+  bool get isReply => parentId != null;
   final String? authorAvatar;
   final String body;
   final DateTime createdAt;
@@ -239,16 +269,18 @@ class PostComment {
   final int likeCount;
   final bool likedByMe;
 
-  PostComment copyWith({int? likeCount, bool? likedByMe}) => PostComment(
-    id: id,
-    userId: userId,
-    authorName: authorName,
-    authorAvatar: authorAvatar,
-    body: body,
-    createdAt: createdAt,
-    likeCount: likeCount ?? this.likeCount,
-    likedByMe: likedByMe ?? this.likedByMe,
-  );
+  PostComment copyWith({int? likeCount, bool? likedByMe, String? parentId}) =>
+      PostComment(
+        id: id,
+        userId: userId,
+        authorName: authorName,
+        authorAvatar: authorAvatar,
+        body: body,
+        createdAt: createdAt,
+        likeCount: likeCount ?? this.likeCount,
+        likedByMe: likedByMe ?? this.likedByMe,
+        parentId: parentId ?? this.parentId,
+      );
 
   factory PostComment.fromJson(Map<String, dynamic> j) {
     return PostComment(
@@ -260,6 +292,7 @@ class PostComment {
       createdAt: _localTime(j, 'created_at'),
       likeCount: _int(j, 'like_count'),
       likedByMe: (j['liked_by_me'] as bool?) ?? false,
+      parentId: j['parent_id'] as String?,
     );
   }
 }
@@ -462,7 +495,6 @@ class MyDayItem {
     required this.userId,
     required this.authorName,
     required this.photoPath,
-    required this.placeName,
     required this.createdAt,
     required this.expiresAt,
     required this.viewedByMe,
@@ -471,6 +503,7 @@ class MyDayItem {
     this.caption,
     this.visitMinutes,
     this.stressReduction,
+    this.placeName,
   });
 
   final String id;
@@ -481,7 +514,9 @@ class MyDayItem {
   /// Path inside the "post-media" storage bucket.
   final String photoPath;
   final String? caption;
-  final String placeName;
+
+  /// A green space or typed place; null when the story has no place.
+  final String? placeName;
   final int? visitMinutes;
   final int? stressReduction;
   final DateTime createdAt;
@@ -499,7 +534,10 @@ class MyDayItem {
       authorAvatar: j['author_avatar'] as String?,
       photoPath: j['photo_path'] as String,
       caption: j['caption'] as String?,
-      placeName: (j['place_name'] as String?) ?? 'Green space',
+      placeName: switch ((j['place_name'] as String?)?.trim()) {
+        final String name when name.isNotEmpty => name,
+        _ => null,
+      },
       visitMinutes: _intOrNull(j, 'visit_minutes'),
       stressReduction: _intOrNull(j, 'stress_reduction'),
       createdAt: _localTime(j, 'created_at'),

@@ -1,86 +1,55 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/google_routes_config.dart';
+import '../../../core/config.dart';
 import '../../../core/logger.dart';
 import '../domain/route_models.dart';
-import 'ors_routing_service.dart' show RoutingException, TravelMode;
 
-/// Walking and cycling directions from the Google Routes API
-/// (`directions/v2:computeRoutes`). The result has the same shape as an
-/// openrouteservice route, so the navigation screen treats both alike:
-/// one point list, steps that point into it, and a final "arrive" step.
+/// Walking and cycling directions from the Google Routes API, through the
+/// `route` Edge Function (it holds the Google key and a daily limit per
+/// user). The result is one point list, steps that point into it, and a
+/// final "arrive" step.
 class GoogleRoutesService {
-  GoogleRoutesService({http.Client? client}) : _client = client;
+  GoogleRoutesService({FunctionsClient? functions}) : _functions = functions;
 
-  final http.Client? _client;
+  final FunctionsClient? _functions;
 
-  static const _url =
-      'https://routes.googleapis.com/directions/v2:computeRoutes';
-
-  /// Only the fields the app uses (Google bills by field mask tier).
-  static const _fieldMask =
-      'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,'
-      'routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,'
-      'routes.legs.steps.polyline.encodedPolyline,'
-      'routes.legs.steps.navigationInstruction';
+  static const _timeout = Duration(seconds: 25);
 
   Future<RouteInfo> route({
     required LatLng from,
     required LatLng to,
     TravelMode mode = TravelMode.walking,
   }) async {
-    if (!GoogleRoutesConfig.isSet) {
-      throw RoutingException('Google directions are not set up.');
-    }
-
-    final body = jsonEncode({
-      'origin': _waypoint(from),
-      'destination': _waypoint(to),
-      'travelMode': switch (mode) {
-        TravelMode.walking => 'WALK',
-        TravelMode.cycling => 'BICYCLE',
-        TravelMode.driving => 'DRIVE',
-      },
-      'languageCode': 'en',
-      'units': 'METRIC',
-    });
-
-    final http.Response res;
+    final Object? data;
     try {
-      final uri = Uri.parse(_url);
-      const timeout = Duration(seconds: 15);
-      final headers = {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': GoogleRoutesConfig.apiKey,
-        'X-Goog-FieldMask': _fieldMask,
-      };
-      final client = _client;
-      res = await (client == null
-              ? http.post(uri, headers: headers, body: body)
-              : client.post(uri, headers: headers, body: body))
-          .timeout(timeout);
+      final response = await (_functions ?? supabase.functions)
+          .invoke(
+            'route',
+            body: {
+              'origin': {'lat': from.latitude, 'lng': from.longitude},
+              'destination': {'lat': to.latitude, 'lng': to.longitude},
+              'mode': mode.name,
+            },
+          )
+          .timeout(_timeout);
+      data = response.data;
+    } on FunctionException catch (e) {
+      logDebug('Route function error ${e.status}: ${e.details}');
+      throw RoutingException(routeErrorMessage(routeErrorCode(e)));
+    } on TimeoutException {
+      throw RoutingException(routeErrorMessage('timeout'));
     } catch (e) {
-      logDebug('Google routes network error: $e');
-      throw RoutingException(
-        'Could not reach the routing service. Check your connection.',
-      );
-    }
-
-    if (res.statusCode != 200) {
-      logDebug('Google routes error ${res.statusCode}: ${res.body}');
-      throw RoutingException(switch (res.statusCode) {
-        400 => 'Could not plan a route to this place.',
-        401 || 403 => 'The Google routes key is not allowed to do this.',
-        429 => 'Too many route requests right now. Please try again soon.',
-        _ => 'Could not get directions right now.',
-      });
+      // Supabase itself could not be reached: the phone is offline.
+      logDebug('Route request failed: $e');
+      throw RoutingException(routeErrorMessage('offline'));
     }
 
     try {
-      return parseGoogleRoute(utf8.decode(res.bodyBytes));
+      return parseGoogleRoute(data);
     } on RoutingException {
       rethrow;
     } catch (e) {
@@ -88,17 +57,50 @@ class GoogleRoutesService {
       throw RoutingException('Could not read the route. Please try again.');
     }
   }
+}
 
-  static Map<String, dynamic> _waypoint(LatLng p) => {
-    'location': {
-      'latLng': {'latitude': p.latitude, 'longitude': p.longitude},
-    },
+/// The `code` from the function's JSON error body. Public for tests.
+String routeErrorCode(FunctionException error) {
+  var details = error.details;
+  if (details is String) {
+    try {
+      details = jsonDecode(details);
+    } catch (_) {
+      // Plain text, not JSON: the HTTP status below decides.
+    }
+  }
+  if (details is Map && details['code'] is String) {
+    return details['code'] as String;
+  }
+  return switch (error.status) {
+    0 => 'offline',
+    401 => 'unauthorized',
+    429 => 'rate_limited',
+    504 => 'timeout',
+    _ => 'route_unavailable',
   };
 }
 
-/// Turns a computeRoutes response into a [RouteInfo]. Public for tests.
-RouteInfo parseGoogleRoute(String body) {
-  final data = jsonDecode(body);
+/// What the screen shows for each error code. Public for tests.
+String routeErrorMessage(String code) => switch (code) {
+  'offline' => 'You appear to be offline. Check your connection and try again.',
+  'timeout' => 'Getting directions took too long. Please try again.',
+  'unauthorized' => 'Your session has expired. Please sign in again.',
+  'rate_limited' =>
+    "You've reached today's directions limit. Try again tomorrow, "
+        'or open the place in Google Maps.',
+  'too_far' => 'This place is too far for walking or cycling directions.',
+  'no_route' => 'No route was found to this place.',
+  'route_busy' => 'Directions are busy right now. Please try again soon.',
+  _ =>
+    'Directions are not available right now. Try again later, '
+        'or open the place in Google Maps.',
+};
+
+/// Turns a computeRoutes response (decoded JSON, or its text) into a
+/// [RouteInfo]. Public for tests.
+RouteInfo parseGoogleRoute(Object? body) {
+  final data = body is String ? jsonDecode(body) : body;
   final routes = data is Map ? data['routes'] : null;
   if (routes is! List || routes.isEmpty) {
     // Google answers {} when there is no route between the two points.
@@ -158,7 +160,7 @@ RouteInfo parseGoogleRoute(String body) {
     throw RoutingException('No route was found to this place.');
   }
 
-  // Same as openrouteservice: the last step is the arrival.
+  // The last step is the arrival.
   final last = points.length - 1;
   steps.add(
     RouteStep(
@@ -183,11 +185,10 @@ RouteInfo parseGoogleRoute(String body) {
     distanceMeters: (r['distanceMeters'] as num?)?.toDouble() ?? measured,
     durationSeconds: _seconds(r['duration']),
     steps: steps,
-    provider: RouteProvider.google,
   );
 }
 
-/// Google maneuver names -> the openrouteservice numbers the screen uses.
+/// Google maneuver names -> the maneuver numbers the screen uses.
 int maneuverType(String? maneuver) => switch (maneuver) {
   'TURN_LEFT' => 0,
   'TURN_RIGHT' => 1,

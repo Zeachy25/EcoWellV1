@@ -3,14 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/constants/pss4.dart';
+import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../ai/presentation/ai_assets.dart';
 import '../../community/domain/post_attachment.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../visit/domain/stress_band.dart';
+import '../data/visit_details.dart';
+import '../data/visit_place_times.dart';
 import '../domain/dashboard_models.dart';
 
 /// One finished green space visit, opened from Recent visits: where and
@@ -82,7 +88,16 @@ class VisitDetailScreen extends ConsumerWidget {
                   // Takes back the space the card was moved up by.
                   Transform.translate(
                     offset: const Offset(0, -16),
-                    child: _TimelineCard(visit: v),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (v.visitId case final id?) ...[
+                          _SummaryDetails(visitId: id),
+                          const SizedBox(height: 14),
+                        ],
+                        _TimelineCard(visit: v),
+                      ],
+                    ),
                   ),
                   if (place != null && v.visitId != null) ...[
                     // The timeline above is drawn 16 px higher than its
@@ -213,7 +228,7 @@ class _Header extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'GREEN SPACE VISIT',
+                          'VISIT SUMMARY',
                           style: TextStyle(
                             color: Color(0xFFB5D5C4),
                             fontSize: 12.5,
@@ -345,14 +360,14 @@ class _ResultCard extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           _ScoreBar(
-            label: 'Before your visit',
+            label: 'When you arrived',
             score: visit.preScore,
             max: maxScore,
             color: AppColors.scoreModerate,
           ),
           const SizedBox(height: 12),
           _ScoreBar(
-            label: 'After your visit',
+            label: 'When you left',
             score: visit.postScore,
             max: maxScore,
             color: better ? AppColors.mintGreen : color,
@@ -385,7 +400,7 @@ class _ScoreBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final eco = context.eco;
     return Semantics(
-      label: '$label: $score out of $max',
+      label: '$label: $score, ${StressLevel.of(score).label}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,7 +414,8 @@ class _ScoreBar extends StatelessWidget {
                 ),
               ),
               Text(
-                '$score / $max',
+                // The score and its meaning, without "/ 16".
+                '$score · ${StressLevel.of(score).label}',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -431,22 +447,40 @@ class _ScoreBar extends StatelessWidget {
   }
 }
 
-class _TimelineCard extends StatelessWidget {
+/// Arrived (geofence), Start, time in nature, End visit, Left (geofence).
+/// The time in nature runs from Start to End visit; arriving and leaving
+/// are shown with hollow dots.
+class _TimelineCard extends ConsumerWidget {
   const _TimelineCard({required this.visit});
 
   final VisitRecord visit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final eco = context.eco;
     final d = visit.duration;
     final exit = visit.exitTime;
+    final id = visit.visitId;
+    final place = id == null
+        ? null
+        : ref.watch(visitPlaceTimesProvider(id)).value;
+    final arrived = place?.arrived;
+    final departed = place?.departed;
     final rows = [
-      (AppColors.mintGreen, 'Arrived and checked in', formatTime(visit.entryTime)),
+      if (arrived != null)
+        (AppColors.mintGreen, 'Arrived at the place', formatTime(arrived), true),
+      (AppColors.mintGreen, 'Started visit', formatTime(visit.entryTime), false),
       if (d != null)
-        (AppColors.jade, 'Time in nature', formatDuration(d.inSeconds.toDouble())),
+        (
+          AppColors.jade,
+          'Time in nature',
+          formatDuration(d.inSeconds.toDouble()),
+          false,
+        ),
       if (exit != null)
-        (AppColors.forestDark, 'Finished check-out', formatTime(exit)),
+        (AppColors.forestDark, 'Ended visit', formatTime(exit), false),
+      if (departed != null)
+        (AppColors.forestDark, 'Left the place', formatTime(departed), true),
     ];
     return _Card(
       child: Column(
@@ -466,16 +500,25 @@ class _TimelineCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    margin: const EdgeInsets.only(left: 6, right: 14),
-                    decoration: BoxDecoration(
-                      color: context.isDarkMode && row.$1 == AppColors.forestDark
+                  Builder(
+                    builder: (context) {
+                      final color =
+                          context.isDarkMode && row.$1 == AppColors.forestDark
                           ? eco.textSecondary
-                          : row.$1,
-                      shape: BoxShape.circle,
-                    ),
+                          : row.$1;
+                      return Container(
+                        width: 12,
+                        height: 12,
+                        margin: const EdgeInsets.only(left: 6, right: 14),
+                        decoration: BoxDecoration(
+                          color: row.$4 ? null : color,
+                          border: row.$4
+                              ? Border.all(color: color, width: 2)
+                              : null,
+                          shape: BoxShape.circle,
+                        ),
+                      );
+                    },
                   ),
                   Expanded(
                     child: Text(
@@ -490,6 +533,14 @@ class _TimelineCard extends StatelessWidget {
                 ],
               ),
             ),
+          if (arrived != null || departed != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Arriving and leaving come from your location. Time in nature '
+              'runs from Start to End visit.',
+              style: TextStyle(fontSize: 12, color: eco.textSecondary),
+            ),
+          ],
         ],
       ),
     );
@@ -577,6 +628,440 @@ class VisitNotFoundScreen extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// "Your answers" (the 4 questions when arriving and leaving) and "What you
+/// did" (Breathing and Grounding), loaded for this visit. Each card only
+/// shows when its data is there.
+class _SummaryDetails extends ConsumerWidget {
+  const _SummaryDetails({required this.visitId});
+
+  final String visitId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final details = ref.watch(visitDetailsProvider(visitId)).value;
+    if (details == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (details.aiSummary case final note?) ...[
+          _VisitInsightCard(
+            visitId: visitId,
+            text: note,
+            helpful: details.aiHelpful,
+          ),
+          if (details.hasAnswers || details.hasExercises)
+            const SizedBox(height: 14),
+        ],
+        if (details.hasAnswers)
+          _AnswersCard(pre: details.preAnswers!, post: details.postAnswers!),
+        if (details.hasAnswers && details.hasExercises)
+          const SizedBox(height: 14),
+        if (details.hasExercises)
+          _ExercisesCard(
+            breathing: details.breathing!,
+            grounding: details.grounding!,
+          ),
+      ],
+    );
+  }
+}
+
+/// The assistant's note about the visit ("Visit insight"), with "Was this
+/// helpful?" (saved with the visit, supabase/ai_nudges.sql).
+class _VisitInsightCard extends StatefulWidget {
+  const _VisitInsightCard({
+    required this.visitId,
+    required this.text,
+    required this.helpful,
+  });
+
+  final String visitId;
+  final String text;
+  final bool? helpful;
+
+  @override
+  State<_VisitInsightCard> createState() => _VisitInsightCardState();
+}
+
+class _VisitInsightCardState extends State<_VisitInsightCard> {
+  late bool? _helpful = widget.helpful;
+
+  Future<void> _rate(bool helpful) async {
+    final before = _helpful;
+    setState(() => _helpful = helpful);
+    try {
+      await Supabase.instance.client.rpc(
+        'rate_visit_summary',
+        params: {'p_visit_id': widget.visitId, 'p_helpful': helpful},
+      );
+    } catch (e) {
+      logDebug('Could not save the note rating: $e');
+      if (mounted) setState(() => _helpful = before);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final green = context.isDarkMode
+        ? const Color(0xFF3DD68C)
+        : AppColors.primaryGreen;
+    Widget thumb(bool up) {
+      final selected = _helpful == up;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: up ? 'Helpful' : 'Not helpful',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _rate(up),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? green.withValues(alpha: 0.12) : null,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: selected ? green : eco.cardBorder),
+            ),
+            child: Icon(
+              up ? Icons.thumb_up_alt_outlined : Icons.thumb_down_alt_outlined,
+              size: 18,
+              color: selected ? green : eco.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ClipOval(
+                child: Image.asset(
+                  AiAssets.icon,
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) =>
+                      Icon(Icons.auto_awesome, color: green, size: 20),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '✦ VISIT INSIGHT',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w800,
+                  color: green,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            widget.text,
+            style: TextStyle(
+              fontSize: 14.5,
+              height: 1.5,
+              color: eco.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                _helpful == null ? 'Was this helpful?' : 'Thanks for the feedback',
+                style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
+              ),
+              const SizedBox(width: 10),
+              thumb(true),
+              const SizedBox(width: 8),
+              thumb(false),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 4 PSS-4 questions, short, with the answer on arrival and on leaving.
+class _AnswersCard extends StatelessWidget {
+  const _AnswersCard({required this.pre, required this.post});
+
+  final List<int> pre;
+  final List<int> post;
+
+  /// Short forms of pss4Questions, in the same order.
+  static const _short = [
+    'Felt unable to control the important things',
+    'Felt confident handling personal problems',
+    'Felt things were going your way',
+    'Felt difficulties piling up too high',
+  ];
+
+  /// Questions 2 and 3 are the positive ones: a higher answer is better.
+  static const _positive = [false, true, true, false];
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Your answers',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: eco.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'The same 4 questions, when you arrived and when you left',
+            style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
+          ),
+          for (var i = 0; i < _short.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: eco.cardBorder),
+            _AnswerRow(
+              number: i + 1,
+              question: _short[i],
+              before: pre[i],
+              after: post[i],
+              positive: _positive[i],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AnswerRow extends StatelessWidget {
+  const _AnswerRow({
+    required this.number,
+    required this.question,
+    required this.before,
+    required this.after,
+    required this.positive,
+  });
+
+  final int number;
+  final String question;
+  final int before;
+  final int after;
+  final bool positive;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    final better = positive ? after > before : after < before;
+    final (tag, tagColor, tagFill) = before == after
+        ? ('Same', eco.textSecondary, eco.surfaceMuted)
+        : better
+        ? ('Better', eco.accent, eco.mintLight)
+        : (
+            'Worse',
+            AppColors.scoreLow,
+            AppColors.scoreLow.withValues(alpha: 0.12),
+          );
+    String word(int v) =>
+        v >= 0 && v < pssOptions.length ? pssOptions[v] : '–';
+
+    Widget chip(String text, {required bool after}) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: after ? eco.mintLight : eco.surfaceMuted,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: after ? eco.accent : eco.textSecondary,
+        ),
+      ),
+    );
+
+    return Semantics(
+      label:
+          '$number. $question. When you arrived: ${word(before)}. '
+          'When you left: ${word(after)}. $tag.',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    '$number. $question',
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      fontWeight: FontWeight.w700,
+                      color: eco.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tagFill,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(
+                    tag,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: tagColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Text(
+                  'Arrived',
+                  style: TextStyle(fontSize: 12, color: eco.textSecondary),
+                ),
+                chip(word(before), after: false),
+                Icon(Icons.arrow_forward, size: 14, color: eco.textTertiary),
+                Text(
+                  'Left',
+                  style: TextStyle(fontSize: 12, color: eco.textSecondary),
+                ),
+                chip(word(after), after: true),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Breathing and Grounding: used during the visit, and how many times.
+class _ExercisesCard extends StatelessWidget {
+  const _ExercisesCard({required this.breathing, required this.grounding});
+
+  final int breathing;
+  final int grounding;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    Widget tile(IconData icon, String name, int times) {
+      final used = times > 0;
+      final status = !used
+          ? 'Not this time'
+          : times == 1
+          ? 'Used once'
+          : 'Used $times times';
+      return Expanded(
+        child: Semantics(
+          label: '$name: $status',
+          excludeSemantics: true,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: used ? eco.mintLight : eco.surfaceMuted,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 20,
+                      color: used ? eco.accent : eco.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: eco.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    if (used) ...[
+                      Icon(Icons.check, size: 15, color: eco.accent),
+                      const SizedBox(width: 4),
+                    ],
+                    Flexible(
+                      child: Text(
+                        status,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: used ? FontWeight.w700 : FontWeight.w500,
+                          color: used ? eco.accent : eco.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'What you did',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: eco.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              tile(Icons.air, 'Breathing', breathing),
+              const SizedBox(width: 10),
+              tile(Icons.spa_outlined, 'Grounding', grounding),
+            ],
+          ),
+        ],
       ),
     );
   }

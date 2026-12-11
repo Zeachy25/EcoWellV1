@@ -204,6 +204,23 @@ class AiChatController extends Notifier<AiChatState> {
     }
   }
 
+  /// Messages the assistant wrote first while the chat was open.
+  Future<void> addArrived(List<AiMessage> messages) async {
+    if (_disposed || messages.isEmpty) return;
+    final known = {for (final m in state.messages) m.id};
+    final fresh = [
+      for (final m in messages)
+        if (!known.contains(m.id)) m,
+    ];
+    if (fresh.isEmpty) return;
+    _hasLocalChanges = true;
+    state = state.copyWith(
+      messages: [...state.messages, ...fresh]
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+    );
+    await _repo.cacheMessages(state.messages);
+  }
+
   void clearError() {
     state = state.copyWith(clearError: true, consentRequired: false);
   }

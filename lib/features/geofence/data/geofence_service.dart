@@ -4,20 +4,32 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../../core/logger.dart';
+import '../../../core/services/location_hub.dart';
 import '../../../core/services/location_service.dart';
 import '../../map/domain/geo_utils.dart';
 import '../../map/domain/green_space.dart';
 
-enum GeofenceEventType { entered, exited }
+enum GeofenceEventType {
+  entered,
+  exited,
+
+  /// Back inside the place of the open visit after an [exited] event: the
+  /// user only stepped out, the visit goes on.
+  returned,
+}
 
 /// How hard the GPS works. [precise] near a place or while something needs
 /// exact positions (a visit, a Quick Run, directions); [saving] otherwise.
 enum GeofencePower { precise, saving }
 
 class GeofenceEvent {
-  const GeofenceEvent(this.type, this.space);
+  const GeofenceEvent(this.type, this.space, this.time);
   final GeofenceEventType type;
   final GreenSpace space;
+
+  /// When it happened: the arrival, or the moment the user was first
+  /// outside (an exit is only reported a few seconds later).
+  final DateTime time;
 }
 
 /// Watches the user's position and tells the app when they ENTER a green
@@ -27,10 +39,15 @@ class GeofenceEvent {
 /// On Android it runs as a foreground service (a small ongoing notification),
 /// so it keeps working while the app is minimized or the screen is off.
 class GeofenceService {
-  GeofenceService({required this.loadSpaces, DateTime Function()? clock})
-    : _now = clock ?? DateTime.now;
+  GeofenceService({
+    required this.loadSpaces,
+    DateTime Function()? clock,
+    LocationHub? hub,
+  }) : _now = clock ?? DateTime.now,
+       _hub = hub ?? LocationHub.instance;
 
   final Future<List<GreenSpace>> Function() loadSpaces;
+  final LocationHub _hub;
 
   /// The current time; tests pass a fake clock to step through dwell times.
   final DateTime Function() _now;
@@ -38,7 +55,8 @@ class GeofenceService {
   // ---- tuning ----
   static const _enterTolerance =
       10.0; // only used for places without boundaries
-  static const _exitDistance = 10.0; // must be >10m away to count as leaving
+  // Must be >10 m away (and farther than the GPS error) to count as leaving.
+  static const _exitDistance = 10.0;
   static const _maxAccuracy = 40.0; // ignore GPS readings worse than this (m)
   static const Duration _enterDwell =
       Duration.zero; // immediate on polygon enter
@@ -54,14 +72,42 @@ class GeofenceService {
   static const _spacesRefresh = Duration(hours: 1);
 
   final _controller = StreamController<GeofenceEvent>.broadcast();
+
+  /// The green space the user is standing in right now (null = none, or
+  /// not known). Home shows "You're here · Check in" from it. Set on the
+  /// first reading inside, cleared once a reading is clearly outside.
+  final currentPlace = ValueNotifier<GreenSpace?>(null);
   Stream<GeofenceEvent> get events => _controller.stream;
 
-  StreamSubscription<Position>? _sub;
+  LocationLease? _lease;
   List<GreenSpace> _spaces = const [];
   Timer? _spacesTimer;
   GeofencePower _power = GeofencePower.precise;
   double? _nearestMeters;
   int _preciseHolds = 0;
+
+  static const _notification = ForegroundNotificationConfig(
+    notificationTitle: 'EcoWell is on',
+    notificationText:
+        'Watching for green spaces so your check-in can start when you arrive.',
+    enableWakeLock: true,
+  );
+
+  /// What the geofence itself needs from the GPS: a fix every 5 s when
+  /// precise, every 30 s (or 50 m) when saving. Directions and Quick Run
+  /// take their own 1 s leases on the hub.
+  LocationDemand get _demand => _power == GeofencePower.precise
+      ? const LocationDemand(
+          accuracy: LocationAccuracy.high,
+          interval: Duration(seconds: 5),
+          notification: _notification,
+        )
+      : const LocationDemand(
+          accuracy: LocationAccuracy.medium,
+          interval: Duration(seconds: 30),
+          distanceFilter: 50,
+          notification: _notification,
+        );
 
   GeofencePower get power => _power;
 
@@ -72,11 +118,11 @@ class GeofenceService {
   String? _activePlaceId;
   String? _manualNavigationPlaceId;
 
-  bool get isRunning => _sub != null;
+  bool get isRunning => _lease != null;
 
   /// Starts watching. Returns false when location is off or not allowed.
   Future<bool> start() async {
-    if (_sub != null) return true;
+    if (_lease != null) return true;
     if (!await LocationService.ensurePermission()) return false;
 
     try {
@@ -87,7 +133,11 @@ class GeofenceService {
     }
 
     _power = GeofencePower.precise; // until the first fix shows the distance
-    _subscribe();
+    _lease = _hub.acquire(
+      _demand,
+      _onPosition,
+      onError: (e) => logDebug('Geofence position error: $e'),
+    );
     _spacesTimer = Timer.periodic(_spacesRefresh, (_) => refreshSpaces());
     return true;
   }
@@ -104,10 +154,9 @@ class GeofenceService {
   /// Replaces the places, e.g. when the app loaded a newer list.
   void updateSpaces(List<GreenSpace> spaces) => _spaces = spaces;
 
-  /// Asks for precise GPS until [releasePrecise]. A Quick Run and the
-  /// directions screen hold it: Android shares one position stream between
-  /// all listeners, so their accuracy follows the geofence's settings. Call
-  /// it BEFORE they start listening.
+  /// Keeps the geofence in precise mode until [releasePrecise] (a Quick Run
+  /// or directions are open, so arrival is detected without delay). Their
+  /// own GPS rate comes from their [LocationLease].
   void holdPrecise() {
     _preciseHolds++;
     _applyPower();
@@ -116,27 +165,6 @@ class GeofenceService {
   void releasePrecise() {
     if (_preciseHolds > 0) _preciseHolds--;
     _applyPower();
-  }
-
-  void _subscribe() {
-    final precise = _power == GeofencePower.precise;
-    _sub =
-        Geolocator.getPositionStream(
-          locationSettings: AndroidSettings(
-            accuracy: precise ? LocationAccuracy.high : LocationAccuracy.medium,
-            distanceFilter: precise ? 0 : 50,
-            intervalDuration: Duration(seconds: precise ? 5 : 30),
-            foregroundNotificationConfig: const ForegroundNotificationConfig(
-              notificationTitle: 'EcoWell is on',
-              notificationText:
-                  'Watching for green spaces so your check-in can start when you arrive.',
-              enableWakeLock: true,
-            ),
-          ),
-        ).listen(
-          _onPosition,
-          onError: (Object e) => logDebug('Geofence position error: $e'),
-        );
   }
 
   /// Switches the GPS mode when the situation calls for it.
@@ -149,13 +177,10 @@ class GeofenceService {
           _activePlaceId != null ||
           _manualNavigationPlaceId != null,
     );
-    if (next == _power) return;
+    final powerChanged = next != _power;
     _power = next;
-    logDebug('Geofence: GPS mode ${next.name}');
-    final sub = _sub;
-    if (sub == null) return;
-    sub.cancel();
-    _subscribe();
+    if (powerChanged) logDebug('Geofence: GPS mode ${next.name}');
+    _lease?.update(_demand); // the hub restarts the GPS only if needed
   }
 
   /// The GPS mode for the situation; [nearestMeters] is the distance to the
@@ -172,8 +197,8 @@ class GeofenceService {
   }
 
   void stop() {
-    _sub?.cancel();
-    _sub = null;
+    _lease?.release();
+    _lease = null;
     _spacesTimer?.cancel();
     _spacesTimer = null;
     _nearestMeters = null;
@@ -181,6 +206,7 @@ class GeofenceService {
     _triggered.clear();
     _outsideSince = null;
     _exitEmitted = false;
+    currentPlace.value = null;
   }
 
   /// Tell the service which place has an open visit (null = none).
@@ -225,6 +251,10 @@ class GeofenceService {
     if (p.accuracy > _maxAccuracy) return;
     final now = _now();
     double? nearest;
+    // Only clearly outside counts as leaving: farther than the reading's own
+    // error. Indoors a 30 m reading can land 15 m outside while the user has
+    // not moved, which used to look like leaving and arriving again.
+    final leave = leaveDistance(p.accuracy);
 
     for (final s in _spaces) {
       final hasBoundary = s.boundary.length >= 3;
@@ -237,20 +267,19 @@ class GeofenceService {
 
       if (hasBoundary) {
         if (distance == 0) {
-          if (_activePlaceId == s.id) {
-            _outsideSince = null;
-            _exitEmitted = false;
-          }
+          _setInside(s);
+          if (_activePlaceId == s.id) _backInside(s, now);
 
           final readyToTrigger =
               _activePlaceId == null && !_triggered.contains(s.id);
           if (readyToTrigger) {
             _triggered.add(s.id);
             _activePlaceId = s.id;
-            _controller.add(GeofenceEvent(GeofenceEventType.entered, s));
+            _controller.add(GeofenceEvent(GeofenceEventType.entered, s, now));
           }
         } else {
-          if (distance > _exitDistance) {
+          if (distance > leave) {
+            _setOutside(s);
             _insideSince.remove(s.id);
             _triggered.remove(s.id);
 
@@ -259,7 +288,9 @@ class GeofenceService {
               if (!_exitEmitted &&
                   now.difference(_outsideSince!) >= _exitDwell) {
                 _exitEmitted = true;
-                _controller.add(GeofenceEvent(GeofenceEventType.exited, s));
+                _controller.add(
+                  GeofenceEvent(GeofenceEventType.exited, s, _outsideSince!),
+                );
               }
             }
           }
@@ -273,11 +304,9 @@ class GeofenceService {
       if (d <= _enterTolerance) {
         // Inside (or right at the edge)
         final since = _insideSince.putIfAbsent(s.id, () => now);
+        _setInside(s);
 
-        if (_activePlaceId == s.id) {
-          _outsideSince = null;
-          _exitEmitted = false;
-        }
+        if (_activePlaceId == s.id) _backInside(s, now);
 
         final readyToTrigger =
             _activePlaceId == null &&
@@ -286,10 +315,11 @@ class GeofenceService {
         if (readyToTrigger) {
           _triggered.add(s.id);
           _activePlaceId = s.id;
-          _controller.add(GeofenceEvent(GeofenceEventType.entered, s));
+          _controller.add(GeofenceEvent(GeofenceEventType.entered, s, since));
         }
-      } else if (d > _exitDistance) {
+      } else if (d > leave) {
         // Clearly outside
+        _setOutside(s);
         _insideSince.remove(s.id);
         _triggered.remove(s.id);
 
@@ -297,7 +327,9 @@ class GeofenceService {
           _outsideSince ??= now;
           if (!_exitEmitted && now.difference(_outsideSince!) >= _exitDwell) {
             _exitEmitted = true;
-            _controller.add(GeofenceEvent(GeofenceEventType.exited, s));
+            _controller.add(
+              GeofenceEvent(GeofenceEventType.exited, s, _outsideSince!),
+            );
           }
         }
       }
@@ -308,6 +340,30 @@ class GeofenceService {
     _applyPower();
   }
 
+  void _setInside(GreenSpace s) {
+    if (currentPlace.value?.id != s.id) currentPlace.value = s;
+  }
+
+  void _setOutside(GreenSpace s) {
+    if (currentPlace.value?.id == s.id) currentPlace.value = null;
+  }
+
+  /// How far outside a place a reading must be to count as having left:
+  /// at least [_exitDistance], and at least the reading's accuracy.
+  @visibleForTesting
+  static double leaveDistance(double accuracy) =>
+      accuracy.isFinite && accuracy > _exitDistance ? accuracy : _exitDistance;
+
+  /// Inside the open visit's place again. After a reported exit, tells the
+  /// app the user came back, so the departure no longer counts.
+  void _backInside(GreenSpace s, DateTime now) {
+    if (_exitEmitted) {
+      _controller.add(GeofenceEvent(GeofenceEventType.returned, s, now));
+    }
+    _outsideSince = null;
+    _exitEmitted = false;
+  }
+
   /// Feeds one GPS fix in, as the position stream would.
   @visibleForTesting
   void handlePositionForTest(Position p) => _onPosition(p);
@@ -315,5 +371,6 @@ class GeofenceService {
   void dispose() {
     stop();
     _controller.close();
+    currentPlace.dispose();
   }
 }

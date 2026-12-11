@@ -7,6 +7,8 @@ import '../../../core/offline/offline_database.dart';
 import '../../home/data/greeting_welcome_storage.dart';
 import '../../home/data/name_clip.dart';
 import '../../reminders/data/reminder_scheduler.dart';
+import '../../visit/data/visit_times_store.dart';
+import '../domain/person_name.dart';
 
 class AuthRepository {
   AuthRepository(this._client, {JsonCache? cache, NameClip? nameClip})
@@ -26,7 +28,7 @@ class AuthRepository {
   Future<AuthResponse> signUp({
     required String email,
     required String password,
-    required String fullName,
+    required PersonName name,
     required DateTime birthdate,
     bool consentA = false,
     bool aiConsent = false,
@@ -35,7 +37,13 @@ class AuthRepository {
       email: email,
       password: password,
       data: {
-        'full_name': fullName,
+        // The joined name ("Juan S. Dela Cruz Jr.") plus its parts; the
+        // sign-up trigger saves both (supabase/name_parts.sql).
+        'full_name': name.full,
+        'first_name': name.first.trim(),
+        'middle_initial': PersonName.initial(name.middleInitial),
+        'last_name': name.last.trim(),
+        'suffix': name.suffix.trim(),
         'birthdate': _formatDate(birthdate),
         'consent_version': kConsentVersion,
         // Optional Consents A and B; the sign-up trigger saves them on the
@@ -132,6 +140,8 @@ class AuthRepository {
     if (uid != null) await _nameClip?.deleteFor(uid);
     await ReminderScheduler.cancelAll();
     await _cache?.clearPersonal();
+    // Arrival and departure times are kept per place, not per user.
+    await VisitTimesStore().clearAll();
     await _client.auth.signOut();
   }
 
@@ -151,6 +161,7 @@ class AuthRepository {
     }
     await ReminderScheduler.cancelAll();
     await _cache?.clearPersonal();
+    await VisitTimesStore().clearAll();
     // The user no longer exists on the server: only end the local session.
     await _client.auth.signOut(scope: SignOutScope.local);
   }

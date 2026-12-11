@@ -1,25 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
-import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
-import '../../weather/data/weather_providers.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
+import '../domain/user_place.dart';
+import 'place_picker_sheet.dart';
 
 class CommunityPostDetailsValue {
   const CommunityPostDetailsValue({
     required this.place,
     required this.visit,
     required this.includeVisit,
+    this.placeLabel,
+    this.userPlace,
   });
 
-  final GreenSpace place;
+  /// One of EcoWell's green spaces, or null.
+  final GreenSpace? place;
+
+  /// A typed name with no pin, when [place] is null.
+  final String? placeLabel;
+
+  /// A place people added themselves, with a pin.
+  final UserPlace? userPlace;
+
+  /// What the story shows as its place, or null for no place.
+  String? get placeName => place?.name ?? userPlace?.name ?? placeLabel;
+
   final VisitStats? visit;
   final bool includeVisit;
 
@@ -46,53 +58,33 @@ class CommunityPostDetails extends ConsumerStatefulWidget {
 
 class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
   GreenSpace? _place;
+  String? _placeLabel; // a typed name with no pin
+  UserPlace? _userPlace; // a place people added, with a pin
   VisitStats? _visit;
   bool _includeVisit = false;
   int _placeRequest = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _chooseDefaultPlace();
-  }
+  // The place is optional and starts empty, so nothing is tagged by
+  // accident (and photos of places EcoWell does not list can be shared).
 
   void _notifyChanged() {
-    final place = _place;
-    if (place == null) return;
     widget.onChanged(
       CommunityPostDetailsValue(
-        place: place,
+        place: _place,
+        placeLabel: _place == null ? _placeLabel : null,
+        userPlace: _place == null ? _userPlace : null,
         visit: _visit,
         includeVisit: _includeVisit,
       ),
     );
   }
 
-  Future<void> _chooseDefaultPlace() async {
-    try {
-      final spaces = await ref.read(greenSpacesProvider.future);
-      if (spaces.isEmpty || !mounted) return;
-      final Position? position = await ref.read(weatherPositionProvider.future);
-      var best = spaces.first;
-      if (position != null) {
-        double distance(GreenSpace space) => Geolocator.distanceBetween(
-          position.latitude,
-          position.longitude,
-          space.lat,
-          space.lng,
-        );
-        best = spaces.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-      }
-      await _selectPlace(best);
-    } catch (e) {
-      logDebug('Default place error: $e');
-    }
-  }
-
   Future<void> _selectPlace(GreenSpace place) async {
     final request = ++_placeRequest;
     setState(() {
       _place = place;
+      _placeLabel = null;
+      _userPlace = null;
       _visit = null;
       _includeVisit = false;
     });
@@ -114,34 +106,35 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
   }
 
   Future<void> _pickPlace() async {
-    final spaces = await ref.read(greenSpacesProvider.future);
-    if (!mounted) return;
-    final chosen = await showModalBottomSheet<GreenSpace>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final space in spaces)
-                ListTile(
-                  leading: const Icon(Icons.eco, color: AppColors.mintGreen),
-                  title: Text(space.name),
-                  subtitle: Text(space.categoryLabel),
-                  selected: space.id == _place?.id,
-                  onTap: () => Navigator.pop(ctx, space),
-                ),
-            ],
-          ),
-        ),
-      ),
+    final pick = await showPlacePicker(
+      context,
+      selectedSpaceId: _place?.id,
+      selectedUserPlaceId: _userPlace?.id,
+      typedName: _placeLabel,
     );
-    if (chosen != null) await _selectPlace(chosen);
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case PickedGreenSpace(:final space):
+        await _selectPlace(space);
+      case PickedUserPlace(:final place):
+        _clearPlace(userPlace: place);
+      case PickedPlaceName(:final name):
+        _clearPlace(label: name);
+      case PickedNoPlace():
+        _clearPlace();
+    }
+  }
+
+  void _clearPlace({String? label, UserPlace? userPlace}) {
+    _placeRequest++; // ignore a visit still loading for the old place
+    setState(() {
+      _place = null;
+      _placeLabel = label;
+      _userPlace = userPlace;
+      _visit = null;
+      _includeVisit = false;
+    });
+    _notifyChanged();
   }
 
   String _visitDescription(VisitStats visit) {
@@ -155,7 +148,7 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
 
   @override
   Widget build(BuildContext context) {
-    final place = _place;
+    final placeName = _place?.name ?? _userPlace?.name ?? _placeLabel;
     final visit = _visit;
     if (widget.compact) {
       return Wrap(
@@ -165,7 +158,9 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
           ActionChip(
             avatar: const Icon(Icons.location_on_outlined, size: 18),
             label: Text(
-              place == null ? 'Choose location' : 'Location: ${place.name}',
+              placeName == null
+                  ? 'Add a place (optional)'
+                  : 'Location: $placeName',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -190,7 +185,7 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Place',
+          'Place (optional)',
           style: Theme.of(
             context,
           ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
@@ -212,7 +207,7 @@ class _CommunityPostDetailsState extends ConsumerState<CommunityPostDetails> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    place?.name ?? 'Choose a place',
+                    placeName ?? 'Add a place',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),

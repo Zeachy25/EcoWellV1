@@ -4,13 +4,14 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/friendly_error.dart';
 import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/utils/keyboard.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
 import '../../runs/data/run_repository.dart';
@@ -18,9 +19,10 @@ import '../../runs/domain/run_models.dart';
 import '../../runs/domain/run_route.dart';
 import '../../runs/presentation/run_route_preview.dart';
 import '../../visit/domain/stress_band.dart';
-import '../../weather/data/weather_providers.dart';
 import '../data/community_repository.dart';
 import '../domain/post_attachment.dart';
+import '../domain/user_place.dart';
+import 'place_picker_sheet.dart';
 
 /// What the user wrote and picked, handed to [CommunityPostComposer.onSubmit].
 class CommunityPostDraft {
@@ -29,6 +31,8 @@ class CommunityPostDraft {
     required this.photos,
     this.attachment,
     this.place,
+    this.placeLabel,
+    this.userPlace,
     this.hideRouteEnds = true,
   });
 
@@ -36,9 +40,15 @@ class CommunityPostDraft {
   final List<XFile> photos;
   final PostAttachment? attachment;
 
-  /// Required without an attachment, optional for a run, and ignored for a
-  /// visit (the visit has its own place).
+  /// Optional, and ignored for a visit (the visit has its own place).
   final GreenSpace? place;
+
+  /// A typed name with no pin (plain posts only), when no [place] was
+  /// picked.
+  final String? placeLabel;
+
+  /// A place people added themselves, with a pin (plain posts only).
+  final UserPlace? userPlace;
 
   /// For a run: cut the first and last 200 m off the shared route.
   final bool hideRouteEnds;
@@ -91,6 +101,8 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
 
   PostAttachment? _attachment;
   GreenSpace? _place;
+  String? _placeLabel; // a typed name with no pin
+  UserPlace? _userPlace; // a place people added, with a pin
   bool _hideRouteEnds = true;
   bool _posting = false;
 
@@ -101,8 +113,7 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
   void initState() {
     super.initState();
     _attachment = widget.initialAttachment;
-    // A plain post needs a place: start with the nearest one.
-    if (_attachment == null) unawaited(_chooseNearestPlace());
+    // The place is optional and starts empty: nothing is tagged by accident.
     if (!widget.lockAttachment) unawaited(_loadRecentVisits());
   }
 
@@ -115,29 +126,6 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
   void _message(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _chooseNearestPlace() async {
-    try {
-      final spaces = await ref.read(greenSpacesProvider.future);
-      if (spaces.isEmpty || !mounted) return;
-      final Position? position = await ref.read(weatherPositionProvider.future);
-      var best = spaces.first;
-      if (position != null) {
-        double distance(GreenSpace s) => Geolocator.distanceBetween(
-          position.latitude,
-          position.longitude,
-          s.lat,
-          s.lng,
-        );
-        best = spaces.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-      }
-      if (mounted && _place == null && _attachment is! RunAttachment) {
-        setState(() => _place = best);
-      }
-    } catch (e) {
-      logDebug('Default place error: $e');
-    }
   }
 
   Future<void> _loadRecentVisits() async {
@@ -187,59 +175,60 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
   }
 
   Future<void> _pickPlace() async {
-    final List<GreenSpace> spaces;
-    try {
-      spaces = await ref.read(greenSpacesProvider.future);
-    } catch (e) {
-      _message('Could not load places. Check your connection.');
-      return;
-    }
-    if (!mounted) return;
-    final chosen = await showModalBottomSheet<GreenSpace>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final space in spaces)
-                ListTile(
-                  leading: const Icon(Icons.eco, color: AppColors.mintGreen),
-                  title: Text(space.name),
-                  subtitle: Text(space.categoryLabel),
-                  selected: space.id == _place?.id,
-                  onTap: () => Navigator.pop(ctx, space),
-                ),
-            ],
-          ),
-        ),
-      ),
+    final pick = await showPlacePicker(
+      context,
+      selectedSpaceId: _place?.id,
+      selectedUserPlaceId: _userPlace?.id,
+      typedName: _placeLabel,
+      // A run post can only be tagged with a listed green space.
+      allowCustom: _attachment is! RunAttachment,
     );
-    if (chosen != null && mounted) setState(() => _place = chosen);
+    if (pick == null || !mounted) return;
+    setState(() {
+      _place = null;
+      _userPlace = null;
+      _placeLabel = null;
+      switch (pick) {
+        case PickedGreenSpace(:final space):
+          _place = space;
+        case PickedUserPlace(:final place):
+          _userPlace = place;
+        case PickedPlaceName(:final name):
+          _placeLabel = name;
+        case PickedNoPlace():
+          break;
+      }
+    });
   }
 
   void _attach(PostAttachment? attachment) {
     setState(() {
       _attachment = attachment;
-      // A run's place is optional and starts empty.
-      if (attachment is RunAttachment) _place = null;
+      // A run's place starts empty, and only a listed green space fits.
+      if (attachment is RunAttachment) {
+        _place = null;
+        _placeLabel = null;
+        _userPlace = null;
+      }
     });
-    if (attachment == null && _place == null) unawaited(_chooseNearestPlace());
   }
 
+  /// Waiting for the keyboard (a second tap on the button is ignored).
+  bool _finishingTyping = false;
+
   Future<void> _submit() async {
+    // The keyboard may still hold the last word of the caption.
+    if (_finishingTyping) return;
+    _finishingTyping = true;
+    try {
+      await finishTyping();
+    } finally {
+      _finishingTyping = false;
+    }
+    if (!mounted) return;
     final attachment = _attachment;
     if (attachment == null && _photos.isEmpty) {
       _message('Add at least one photo, or attach a visit or run.');
-      return;
-    }
-    if (attachment == null && _place == null) {
-      _message('Choose a place.');
       return;
     }
     final canSubmit = widget.canSubmit;
@@ -254,6 +243,8 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
           photos: List.unmodifiable(_photos),
           attachment: attachment,
           place: attachment is VisitAttachment ? null : _place,
+          placeLabel: attachment == null ? _placeLabel : null,
+          userPlace: attachment == null ? _userPlace : null,
           hideRouteEnds: _hideRouteEnds,
         ),
       );
@@ -262,7 +253,7 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
       _message(e.message);
     } catch (e) {
       logDebug('Create community content error: $e');
-      _message('Could not share. Check your connection and try again.');
+      _message(friendlyError(e, action: 'share'));
     } finally {
       if (mounted) setState(() => _posting = false);
     }
@@ -445,15 +436,23 @@ class _CommunityPostComposerState extends ConsumerState<CommunityPostComposer> {
           if (attachment is! VisitAttachment) ...[
             const SizedBox(height: 8),
             Text(
-              attachment is RunAttachment ? 'Green space (optional)' : 'Place',
+              attachment is RunAttachment
+                  ? 'Green space (optional)'
+                  : 'Place (optional)',
               style: sectionStyle,
             ),
             const SizedBox(height: 8),
             _PlaceRow(
-              place: _place,
-              optional: attachment is RunAttachment,
+              name: _place?.name ?? _userPlace?.name ?? _placeLabel,
+              typed: _place == null,
               onPick: _posting ? null : _pickPlace,
-              onClear: _posting ? null : () => setState(() => _place = null),
+              onClear: _posting
+                  ? null
+                  : () => setState(() {
+                      _place = null;
+                      _placeLabel = null;
+                      _userPlace = null;
+                    }),
             ),
           ],
 
@@ -676,21 +675,24 @@ class _VisitCard extends ConsumerWidget {
 
 class _PlaceRow extends StatelessWidget {
   const _PlaceRow({
-    required this.place,
-    required this.optional,
+    required this.name,
+    required this.typed,
     required this.onPick,
     required this.onClear,
   });
 
-  final GreenSpace? place;
-  final bool optional;
+  /// The picked green space or typed place, null when none.
+  final String? name;
+
+  /// [name] was typed (not one of EcoWell's green spaces).
+  final bool typed;
   final VoidCallback? onPick;
   final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
     final eco = context.eco;
-    final p = place;
+    final n = name;
     return _Card(
       child: InkWell(
         onTap: onPick,
@@ -700,21 +702,23 @@ class _PlaceRow extends StatelessWidget {
             height: 44,
             child: Row(
               children: [
-                const Icon(Icons.location_on, color: AppColors.mintGreen),
+                Icon(
+                  typed ? Icons.edit_location_alt_outlined : Icons.location_on,
+                  color: AppColors.mintGreen,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    p?.name ??
-                        (optional ? 'Add a green space' : 'Choose a place'),
+                    n ?? 'Add a place',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: p == null ? eco.textSecondary : eco.textPrimary,
+                      color: n == null ? eco.textSecondary : eco.textPrimary,
                     ),
                   ),
                 ),
-                if (optional && p != null)
+                if (n != null)
                   IconButton(
                     tooltip: 'Remove place',
                     onPressed: onClear,

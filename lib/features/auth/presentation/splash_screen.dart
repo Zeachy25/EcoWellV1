@@ -24,12 +24,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late Animation<double> _scaleAnim;
   late Animation<double> _fadeAnim;
 
+  /// Already signed in: a short splash, straight to Home. First launch or
+  /// signed out: the full logo animation.
+  final bool _signedIn = supabase.auth.currentSession != null;
+
   @override
   void initState() {
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: Duration(milliseconds: _signedIn ? 600 : 1600),
     );
     _scaleAnim = Tween<double>(begin: 0.8, end: 1.0).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeOutBack),
@@ -45,7 +49,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   /// Logged in -> Home. New user -> Onboarding. Returning user -> Login.
   Future<void> _route() async {
-    await Future.delayed(const Duration(milliseconds: 2200));
+    await Future<void>.delayed(
+      Duration(milliseconds: _signedIn ? 800 : 2200),
+    );
     final seenOnboarding = await OnboardingStorage.isSeen();
     if (!mounted) return;
 

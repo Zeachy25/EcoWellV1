@@ -8,7 +8,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 import '../data/community_repository.dart';
+import '../data/user_profile_repository.dart';
 import '../domain/community_models.dart';
 import 'user_avatar.dart';
 
@@ -18,7 +20,7 @@ Future<void> showPostLikersSheet(
   BuildContext context, {
   required FeedPost post,
 }) {
-  return showModalBottomSheet<void>(
+  return showEcoSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -141,6 +143,9 @@ class _PostLikersSheetState extends ConsumerState<_PostLikersSheet> {
     _replace(u.copyWith(following: follow));
     try {
       await _repo.setFollow(u.id, follow);
+      ref
+        ..invalidate(userProfileProvider(u.id))
+        ..invalidate(userProfileProvider(_repo.currentUserId));
     } catch (e) {
       logDebug('Follow from likers error: $e');
       if (mounted) {

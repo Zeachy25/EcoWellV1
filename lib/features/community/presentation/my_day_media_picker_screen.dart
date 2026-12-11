@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/eco_sheet.dart';
 
 class MyDaySelectedPhoto {
   const MyDaySelectedPhoto({required this.file, this.previewBytes});
@@ -171,7 +172,7 @@ class _MyDayMediaPickerScreenState extends State<MyDayMediaPickerScreen> {
 
   Future<void> _chooseAlbum() async {
     if (_albums.isEmpty) return;
-    final selected = await showModalBottomSheet<AssetPathEntity>(
+    final selected = await showEcoSheet<AssetPathEntity>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(

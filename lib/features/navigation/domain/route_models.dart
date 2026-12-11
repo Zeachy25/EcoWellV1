@@ -1,6 +1,18 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+/// An error with a message that is safe to show to the user.
+class RoutingException implements Exception {
+  RoutingException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// The travel modes the directions screen offers.
+enum TravelMode { walking, cycling }
+
 /// One instruction, e.g. "Turn left onto Rizal Street".
 class RouteStep {
   const RouteStep({
@@ -19,8 +31,8 @@ class RouteStep {
   final double distance;
   final double duration;
 
-  /// Maneuver code, in openrouteservice numbers (0 left, 1 right, 6 straight,
-  /// 10 arrive ...). Google routes are converted to the same numbers.
+  /// Maneuver code (0 left, 1 right, 6 straight, 10 arrive ...); Google's
+  /// maneuver names are converted to these numbers by `maneuverType`.
   final int type;
   final String? name;
 
@@ -29,19 +41,13 @@ class RouteStep {
   final int endIndex;
 }
 
-/// Where a route came from (the attribution line depends on it).
-enum RouteProvider { google, openrouteservice }
-
 class RouteInfo {
   RouteInfo({
     required this.points,
     required this.distanceMeters,
     required this.durationSeconds,
     required this.steps,
-    this.provider = RouteProvider.openrouteservice,
   }) : cumulative = _cumulativeDistances(points);
-
-  final RouteProvider provider;
 
   final List<LatLng> points;
   final double distanceMeters;

@@ -177,6 +177,12 @@ class _RunSummaryViewState extends State<RunSummaryView> {
                 value: formatTimer(record.durationSeconds),
                 textTheme: textTheme,
               ),
+              if (record.shownMovingSeconds case final moving?)
+                _Stat(
+                  label: 'Moving',
+                  value: formatTimer(moving),
+                  textTheme: textTheme,
+                ),
               _Stat(
                 label: 'Distance',
                 value: formatDistance(record.distanceMeters),

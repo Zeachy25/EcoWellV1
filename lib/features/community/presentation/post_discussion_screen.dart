@@ -14,6 +14,7 @@ import '../../home/data/profile_providers.dart';
 import '../data/community_repository.dart';
 import '../domain/community_models.dart';
 import 'community_consent.dart';
+import 'liker_update.dart';
 import 'post_likers_sheet.dart';
 import 'user_avatar.dart';
 
@@ -53,7 +54,15 @@ class PostDiscussionScreen extends ConsumerStatefulWidget {
 
 class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scroll = ScrollController();
+
+  /// The comment being answered (the box at the bottom says so), or null
+  /// for a normal top-level comment.
+  PostComment? _replyingTo;
+
+  /// Top-level comments whose replies are open.
+  final Set<String> _expanded = {};
 
   late FeedPost _post = widget.post;
   List<PostComment> _comments = [];
@@ -74,6 +83,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -127,12 +137,21 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     if (!await ensureCommunityConsent(context, ref)) return;
     if (!mounted) return;
     setState(() => _sending = true);
+    // A reply to a reply hangs under the same top-level comment.
+    final target = _replyingTo;
+    final parentId = target == null ? null : (target.parentId ?? target.id);
     try {
-      await _repo.addComment(_post.id, text);
+      await _repo.addComment(_post.id, text, parentId: parentId);
       _input.clear();
+      if (parentId != null) {
+        _expanded.add(parentId);
+        _replyingTo = null;
+      }
       await _load();
       if (!mounted) return;
-      // Show the new comment (the list is oldest first).
+      // Show the new comment (the list is oldest first). A reply opens
+      // inside its thread instead.
+      if (parentId != null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) {
           _scroll.animateTo(
@@ -178,12 +197,33 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     try {
       await _repo.deleteComment(c.id);
       if (!mounted) return;
-      setState(() => _comments = _comments.where((x) => x.id != c.id).toList());
+      setState(() {
+        // Deleting a comment deletes its replies too.
+        _comments = _comments
+            .where((x) => x.id != c.id && x.parentId != c.id)
+            .toList();
+        if (_replyingTo?.id == c.id) _replyingTo = null;
+      });
       _setPost(_post.copyWith(commentCount: _comments.length));
     } catch (e) {
       logDebug('Delete comment error: $e');
       _message('Could not delete the comment.');
     }
+  }
+
+  /// Starts a reply to [c]. Answering a reply names the person in the box,
+  /// like Facebook, since all replies sit under one top-level comment.
+  void _startReply(PostComment c) {
+    setState(() => _replyingTo = c);
+    _input.text = c.isReply ? '@${c.authorName} ' : '';
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _inputFocus.requestFocus();
+  }
+
+  void _cancelReply() {
+    setState(() => _replyingTo = null);
+    _input.clear();
+    _inputFocus.unfocus();
   }
 
   void _replaceComment(PostComment c) {
@@ -226,6 +266,12 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
       before.copyWith(
         likedByMe: liked,
         likeCount: before.likeCount + (liked ? 1 : -1),
+        likers: likersAfterToggle(
+          ref,
+          before.likers,
+          liked: liked,
+          myId: _repo.currentUserId,
+        ),
       ),
     );
     try {
@@ -237,6 +283,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
           _post.copyWith(
             likedByMe: before.likedByMe,
             likeCount: before.likeCount,
+            likers: before.likers,
           ),
         );
         _message('Could not update your like.');
@@ -312,7 +359,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     final meta = [
       p.author.name,
       timeAgo(p.createdAt),
-      p.placeName,
+      if (p.placeName.trim().isNotEmpty) p.placeName,
       if (p.visitMinutes != null)
         '${formatDuration(p.visitMinutes! * 60.0)} visit',
     ].join(' · ');
@@ -343,7 +390,9 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                caption.isEmpty ? p.placeName : caption,
+                caption.isNotEmpty
+                    ? caption
+                    : (p.placeName.trim().isNotEmpty ? p.placeName : 'Post'),
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
@@ -465,15 +514,47 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
         ),
       ];
     }
+    // Top-level comments in order, each followed by its replies. A reply
+    // whose parent is gone shows as a normal comment.
+    final ids = {for (final c in _comments) c.id};
+    final replies = <String, List<PostComment>>{};
+    final tops = <PostComment>[];
+    for (final c in _comments) {
+      final parent = c.parentId;
+      if (parent != null && ids.contains(parent)) {
+        (replies[parent] ??= []).add(c);
+      } else {
+        tops.add(c);
+      }
+    }
+
+    Widget tile(PostComment c, {bool isReply = false}) => _CommentTile(
+      comment: c,
+      isReply: isReply,
+      canDelete: _canDelete(c),
+      onOpenProfile: _openProfile,
+      onLike: () => _toggleCommentLike(c),
+      onReply: () => _startReply(c),
+      onDelete: () => _delete(c),
+    );
+
     return [
-      for (final c in _comments)
-        _CommentTile(
-          comment: c,
-          canDelete: _canDelete(c),
-          onOpenProfile: _openProfile,
-          onLike: () => _toggleCommentLike(c),
-          onDelete: () => _delete(c),
-        ),
+      for (final c in tops) ...[
+        tile(c),
+        if (replies[c.id] case final list? when list.isNotEmpty)
+          if (_expanded.contains(c.id)) ...[
+            for (final r in list) tile(r, isReply: true),
+            _RepliesToggle(
+              label: 'Hide replies',
+              onTap: () => setState(() => _expanded.remove(c.id)),
+            ),
+          ] else
+            _RepliesToggle(
+              label:
+                  'View ${list.length} ${list.length == 1 ? 'reply' : 'replies'}',
+              onTap: () => setState(() => _expanded.add(c.id)),
+            ),
+      ],
     ];
   }
 
@@ -483,6 +564,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
     required String? myAvatar,
   }) {
     final eco = context.eco;
+    final replying = _replyingTo;
     return Container(
       decoration: BoxDecoration(
         color: eco.surface,
@@ -490,7 +572,39 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (replying != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Replying to ${replying.authorName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: eco.textSecondary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Cancel reply',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _cancelReply,
+                      icon: Icon(
+                        Icons.close,
+                        size: 18,
+                        color: eco.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: Row(
             children: [
@@ -499,6 +613,7 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
               Expanded(
                 child: TextField(
                   controller: _input,
+                  focusNode: _inputFocus,
                   maxLength: 500,
                   minLines: 1,
                   maxLines: 4,
@@ -506,7 +621,9 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _send(),
                   decoration: InputDecoration(
-                    hintText: 'Add a comment',
+                    hintText: replying == null
+                        ? 'Add a comment'
+                        : 'Write a reply',
                     counterText: '',
                     isDense: true,
                     filled: true,
@@ -552,6 +669,43 @@ class _PostDiscussionScreenState extends ConsumerState<PostDiscussionScreen> {
             ],
           ),
         ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "View 3 replies" / "Hide replies" under a comment.
+class _RepliesToggle extends StatelessWidget {
+  const _RepliesToggle({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final eco = context.eco;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: eco.cardBorder)),
+      ),
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.only(left: 68),
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: eco.textSecondary,
+          ),
+        ),
       ),
     );
   }
@@ -563,13 +717,17 @@ class _CommentTile extends StatelessWidget {
     required this.canDelete,
     required this.onOpenProfile,
     required this.onLike,
+    required this.onReply,
     required this.onDelete,
+    this.isReply = false,
   });
 
   final PostComment comment;
   final bool canDelete;
+  final bool isReply;
   final ValueChanged<String> onOpenProfile;
   final VoidCallback onLike;
+  final VoidCallback onReply;
   final VoidCallback onDelete;
 
   @override
@@ -580,7 +738,7 @@ class _CommentTile extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: eco.cardBorder)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 4, 6),
+      padding: EdgeInsets.fromLTRB(isReply ? 56 : 16, 14, 4, 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -589,7 +747,7 @@ class _CommentTile extends StatelessWidget {
             child: UserAvatar(
               name: c.authorName,
               url: c.authorAvatar,
-              radius: 20,
+              radius: isReply ? 15 : 20,
             ),
           ),
           const SizedBox(width: 12),
@@ -650,6 +808,21 @@ class _CommentTile extends StatelessWidget {
                           color: eco.textSecondary,
                         ),
                       ),
+                    TextButton(
+                      onPressed: onReply,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: Text(
+                        'Reply',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: eco.textSecondary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ],

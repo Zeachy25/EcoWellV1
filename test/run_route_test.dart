@@ -68,6 +68,47 @@ void main() {
     expect(total, closeTo(960, 0.5));
   });
 
+  test('a stop does not slow down every split', () {
+    // 2 km at 5:00 /km, with a 10-minute stop (no new point) after 1.5 km.
+    const metersPerDegree = 111194.93;
+    final start = DateTime(2026, 11, 30, 15);
+    var seconds = 0;
+    final path = <RunPoint>[];
+    for (var i = 0; i <= 40; i++) {
+      if (i == 31) seconds += 600; // stood still, then walked on
+      path.add(
+        RunPoint(
+          lat: 6.95 + i * 50 / metersPerDegree,
+          lng: 126.21,
+          time: start.add(Duration(seconds: seconds)),
+        ),
+      );
+      seconds += 15; // 50 m every 15 s = 5:00 /km
+    }
+    final run = RunRecord(
+      id: 'r',
+      userId: 'u',
+      type: RunActivityType.run,
+      startedAt: start,
+      endedAt: start.add(Duration(seconds: seconds)),
+      distanceMeters: 2000,
+      durationSeconds: 600 + 600,
+      movingSeconds: 600,
+      path: path,
+    );
+    final splits = RunTimeline.of(run)!.splits();
+    expect(splits, hasLength(2));
+    for (final split in splits) {
+      expect(split.paceSecondsPerKm, closeTo(300, 2));
+    }
+  });
+
+  test('a long gap with real movement still counts', () {
+    expect(RunTimeline.isStop(100, const Duration(seconds: 30)), isFalse);
+    expect(RunTimeline.isStop(6, const Duration(seconds: 60)), isTrue);
+    expect(RunTimeline.isStop(0, const Duration(seconds: 10)), isFalse);
+  });
+
   test('a leftover under 50 m is not a split', () {
     // 2.02 km: two splits only.
     final t = RunTimeline.of(

@@ -44,6 +44,13 @@ class _Server {
         visitIds.add(row['id'] as String); // ON CONFLICT (id) DO NOTHING
         return http.Response('', 201);
       }
+      if (path.endsWith('/assessments') && req.method == 'GET') {
+        return http.Response(
+          jsonEncode(assessmentExists ? [{'id': 'pre-1'}] : []),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
       if (path.endsWith('/assessments')) {
         if (assessmentExists) {
           return http.Response(
@@ -125,7 +132,10 @@ void main() {
     final insert = server.to('/visits').single;
     expect(insert.url.queryParameters['on_conflict'], 'id');
     expect(jsonDecode(insert.body)['id'], _uuid);
-    expect(server.to('/assessments'), hasLength(1));
+    expect(
+      server.to('/assessments').where((r) => r.method == 'POST'),
+      hasLength(1),
+    );
     expect(server.to('/rpc/finish_visit'), hasLength(1));
     expect(store.attached[_uuid], _uuid);
     expect(store.removed, [_uuid]);
@@ -149,11 +159,16 @@ void main() {
   );
 
   test(
-    'an assessment that already exists (23505) counts as uploaded',
+    'an assessment that is already there is not sent again',
     () async {
       server.assessmentExists = true;
       final result = await sync.syncVisit(_visit(serverVisitId: _uuid));
       expect(result, isNotNull);
+      expect(
+        server.to('/assessments').where((r) => r.method == 'POST'),
+        isEmpty,
+        reason: 'already there: not sent twice',
+      );
       expect(server.to('/visits'), isEmpty, reason: 'row already on server');
       expect(store.removed, [_uuid]);
     },
@@ -180,6 +195,13 @@ void main() {
           return http.Response(
             jsonEncode({'id': 'server-id'}),
             201,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (req.method == 'GET') {
+          return http.Response(
+            '[]',
+            200,
             headers: {'content-type': 'application/json'},
           );
         }

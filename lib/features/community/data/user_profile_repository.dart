@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
+import '../../auth/domain/person_name.dart';
+import '../domain/follow_list_entry.dart';
 import '../domain/user_profile.dart';
 
 /// Reads and edits Facebook-style profile headers (bio, avatar, cover).
@@ -14,6 +16,40 @@ class UserProfileRepository {
   final JsonCache _cache;
 
   String get currentUserId => _client.auth.currentUser?.id ?? '';
+
+  /// One page of [userId]'s followers or the people they follow, sorted by
+  /// name. [search] matches part of a name.
+  Future<List<FollowListEntry>> fetchFollowList(
+    String userId,
+    FollowListKind kind, {
+    String search = '',
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final res = await _client
+        .rpc(
+          'get_follow_list',
+          params: {
+            'p_user': userId,
+            'p_kind': kind.value,
+            'p_search': search.trim().isEmpty ? null : search.trim(),
+            'p_limit': limit,
+            'p_offset': offset,
+          },
+        )
+        .timeout(const Duration(seconds: 8));
+    return [
+      for (final r in (res as List<dynamic>))
+        FollowListEntry.fromJson(Map<String, dynamic>.from(r as Map)),
+    ];
+  }
+
+  /// Removes [followerId] from the signed-in user's followers.
+  Future<void> removeFollower(String followerId) async {
+    await _client
+        .rpc('remove_follower', params: {'p_follower': followerId})
+        .timeout(const Duration(seconds: 8));
+  }
 
   /// The public header of [userId], or null when the id does not exist.
   /// The last fetched copy is kept on the phone, so a profile that was
@@ -69,13 +105,19 @@ class UserProfileRepository {
   /// removes the replaced files. Returns the fresh profile from the server.
   Future<UserProfile?> saveProfile({
     required String name,
+    PersonName? parts,
     String? bio,
     XFile? avatar,
     XFile? cover,
     String? oldAvatarUrl,
     String? oldCoverUrl,
   }) async {
-    final updates = <String, dynamic>{'full_name': name, 'bio': bio};
+    final updates = <String, dynamic>{
+      'full_name': name,
+      'bio': bio,
+      // First, middle initial, last, suffix (supabase/name_parts.sql).
+      ...?parts?.toColumns(),
+    };
 
     String? newAvatarUrl;
     String? newCoverUrl;
@@ -84,7 +126,22 @@ class UserProfileRepository {
     if (newAvatarUrl != null) updates['avatar_url'] = newAvatarUrl;
     if (newCoverUrl != null) updates['cover_url'] = newCoverUrl;
 
-    await _client.from('profiles').update(updates).eq('id', currentUserId);
+    try {
+      await _client.from('profiles').update(updates).eq('id', currentUserId);
+    } on PostgrestException catch (e) {
+      // name_parts.sql not run yet: save the joined name only.
+      if (e.code != '42703' || parts == null) rethrow;
+      logDebug('Name columns missing, saving full_name only: $e');
+      updates.removeWhere(
+        (k, _) => const {
+          'first_name',
+          'middle_initial',
+          'last_name',
+          'suffix',
+        }.contains(k),
+      );
+      await _client.from('profiles').update(updates).eq('id', currentUserId);
+    }
 
     // Best-effort cleanup of the files that are no longer used.
     await _removeReplaced(oldAvatarUrl, newAvatarUrl, 'avatars');
@@ -129,6 +186,70 @@ class UserProfileRepository {
       logDebug('Could not remove old $bucket file: $e');
     }
   }
+
+  /// The signed-in user's name in parts, for Edit Profile. Accounts made
+  /// before the separate fields (or with Google) are split from full_name.
+  Future<PersonName> fetchNameParts(String fallbackFullName) async {
+    try {
+      final row = await _client
+          .from('profiles')
+          .select('full_name, first_name, middle_initial, last_name, suffix')
+          .eq('id', currentUserId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      final first = (row?['first_name'] as String?)?.trim() ?? '';
+      final full = (row?['full_name'] as String?) ?? fallbackFullName;
+      if (first.isEmpty) return PersonName.fromFull(full);
+      return PersonName(
+        first: first,
+        middleInitial: (row?['middle_initial'] as String?) ?? '',
+        last: (row?['last_name'] as String?) ?? '',
+        suffix: (row?['suffix'] as String?) ?? '',
+      );
+    } catch (e) {
+      logDebug('Name parts not loaded, splitting the full name: $e');
+      return PersonName.fromFull(fallbackFullName);
+    }
+  }
+
+  /// Replaces the profile picture or cover with [file] (from the photo
+  /// menu on the profile) and removes the old file.
+  Future<void> setPhoto(
+    ProfilePhotoKind kind,
+    XFile file, {
+    String? oldUrl,
+  }) async {
+    final url = await _upload(file, kind.bucket);
+    await _client
+        .from('profiles')
+        .update({kind.column: url})
+        .eq('id', currentUserId);
+    await _removeReplaced(oldUrl, url, kind.bucket);
+  }
+
+  /// Removes the profile picture or cover: the profile shows the letter or
+  /// the green cover again.
+  Future<void> removePhoto(ProfilePhotoKind kind, {String? oldUrl}) async {
+    await _client
+        .from('profiles')
+        .update({kind.column: null})
+        .eq('id', currentUserId);
+    await _removeReplaced(oldUrl, '', kind.bucket);
+  }
+}
+
+/// The two photos on a profile.
+enum ProfilePhotoKind {
+  avatar('avatar_url', 'avatars'),
+  cover('cover_url', 'covers');
+
+  const ProfilePhotoKind(this.column, this.bucket);
+
+  /// Column in public.profiles.
+  final String column;
+
+  /// Storage bucket the file lives in.
+  final String bucket;
 }
 
 final userProfileRepositoryProvider = Provider<UserProfileRepository>(

@@ -9,6 +9,7 @@ import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/community_models.dart';
 import '../domain/post_attachment.dart';
+import '../domain/user_place.dart';
 
 class CommunityRepository {
   CommunityRepository(this._client, this._cache);
@@ -75,8 +76,14 @@ class CommunityRepository {
 
   /// Uploads the photos, then saves the post. If saving fails, the uploaded
   /// photos are removed again.
+  ///
+  /// The place is optional: [placeId] for one of EcoWell's green spaces, or
+  /// [placeLabel] for a typed place EcoWell does not list
+  /// (supabase/optional_place.sql), or neither.
   Future<void> createPost({
-    required String placeId,
+    String? placeId,
+    String? placeLabel,
+    String? userPlaceId,
     required String caption,
     required List<XFile> photos,
     String? visitId,
@@ -91,6 +98,12 @@ class CommunityRepository {
           'p_caption': caption,
           'p_photo_paths': uploaded,
           'p_visit_id': visitId,
+          // Only sent when used, so plain posts also work before
+          // optional_place.sql has been run.
+          if (placeId == null && userPlaceId != null)
+            'p_user_place_id': userPlaceId
+          else if (placeId == null && placeLabel != null)
+            'p_place_label': placeLabel,
         },
       );
     } catch (e) {
@@ -322,17 +335,49 @@ class CommunityRepository {
       'get_comments',
       params: {'p_post_id': postId},
     );
-    return [
+    final comments = [
       for (final r in (res as List<dynamic>))
         PostComment.fromJson(Map<String, dynamic>.from(r as Map)),
     ];
+
+    // Which comments are replies (needs supabase/comment_replies.sql). If
+    // that is not applied yet, every comment simply shows as top-level.
+    try {
+      final rows = await _client.rpc(
+        'get_comment_parents',
+        params: {'p_post_id': postId},
+      );
+      final parents = <String, String>{
+        for (final r in (rows as List<dynamic>))
+          if ((r as Map)['parent_id'] != null)
+            r['id'] as String: r['parent_id'] as String,
+      };
+      if (parents.isNotEmpty) {
+        return [
+          for (final c in comments)
+            parents.containsKey(c.id)
+                ? c.copyWith(parentId: parents[c.id])
+                : c,
+        ];
+      }
+    } catch (e) {
+      logDebug('Comment replies unavailable: $e');
+    }
+    return comments;
   }
 
-  Future<void> addComment(String postId, String body) async {
+  /// Adds a comment. With [parentId] it is a reply to that top-level
+  /// comment.
+  Future<void> addComment(
+    String postId,
+    String body, {
+    String? parentId,
+  }) async {
     await _client.from('post_comments').insert({
       'post_id': postId,
       'user_id': currentUserId,
       'body': body.trim(),
+      'parent_id': ?parentId,
     });
   }
 
@@ -523,11 +568,104 @@ class CommunityRepository {
     return stories;
   }
 
+  /// User places near a point, nearest first (people's own places, like
+  /// Facebook's custom places). Empty when none or when they cannot be
+  /// loaded.
+  Future<List<UserPlace>> nearbyUserPlaces(double lat, double lng) async {
+    try {
+      final rows = await _client.rpc(
+        'nearby_user_places',
+        params: {'p_lat': lat, 'p_lng': lng},
+      );
+      return [
+        for (final row in rows as List)
+          UserPlace.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+    } catch (e) {
+      logDebug('Could not load user places: $e');
+      return const [];
+    }
+  }
+
+  /// Saves a place for everyone on EcoWell, or returns the one already
+  /// saved for the same Google place (no duplicates).
+  Future<UserPlace> saveUserPlace({
+    required String name,
+    required double lat,
+    required double lng,
+    String? googlePlaceId,
+    String? address,
+  }) async {
+    final row = await _client.rpc(
+      'save_user_place',
+      params: {
+        'p_name': name,
+        'p_lat': lat,
+        'p_lng': lng,
+        'p_google_place_id': googlePlaceId,
+        'p_address': address,
+      },
+    );
+    return UserPlace.fromJson(Map<String, dynamic>.from(row as Map));
+  }
+
+  /// Google place search as the person types (place-search Edge Function;
+  /// the Google key stays on the server). [sessionToken] groups one search
+  /// with its [placeDetails] call for billing.
+  Future<List<PlaceSuggestion>> searchPlaces(
+    String query, {
+    double? lat,
+    double? lng,
+    required String sessionToken,
+  }) async {
+    final res = await _client.functions.invoke(
+      'place-search',
+      body: {
+        'action': 'search',
+        'query': query,
+        'lat': ?lat,
+        'lng': ?lng,
+        'sessionToken': sessionToken,
+      },
+    );
+    final data = res.data;
+    if (data is! Map || data['suggestions'] is! List) return const [];
+    return [
+      for (final s in data['suggestions'] as List)
+        if (s is Map && s['placeId'] is String)
+          PlaceSuggestion.fromJson(Map<String, dynamic>.from(s)),
+    ];
+  }
+
+  /// The chosen search result's name, address and location.
+  Future<({String name, String address, double lat, double lng})>
+  placeDetails(String placeId, {required String sessionToken}) async {
+    final res = await _client.functions.invoke(
+      'place-search',
+      body: {
+        'action': 'details',
+        'placeId': placeId,
+        'sessionToken': sessionToken,
+      },
+    );
+    final d = Map<String, dynamic>.from(res.data as Map);
+    return (
+      name: (d['name'] as String?) ?? '',
+      address: (d['address'] as String?) ?? '',
+      lat: (d['lat'] as num).toDouble(),
+      lng: (d['lng'] as num).toDouble(),
+    );
+  }
+
   /// Uploads the photo, then saves the My Day. Removes the photo again if
   /// saving fails.
+  ///
+  /// The place is optional: a green space ([placeId] and its name), a typed
+  /// place ([placeName] only), or neither (supabase/optional_place.sql).
   Future<void> createMyDay({
-    required String placeId,
-    required String placeName,
+    String? placeId,
+    String? placeName,
+    String? userPlaceId,
     required String caption,
     required XFile photo,
     int? visitMinutes,
@@ -553,6 +691,8 @@ class CommunityRepository {
         'caption': text.isEmpty ? null : text,
         'place_id': placeId,
         'place_name': placeName,
+        // Only sent when used (the column comes from optional_place.sql).
+        'user_place_id': ?userPlaceId,
         'visit_minutes': visitMinutes,
         'stress_reduction': stressReduction,
       });
@@ -575,6 +715,44 @@ class CommunityRepository {
           onConflict: 'my_day_id,viewer_id',
           ignoreDuplicates: true,
         );
+  }
+
+  /// Hearts on My Day (supabase/notifications.sql). Returns the ids you
+  /// hearted and, for your own My Days, how many hearts each has.
+  Future<({Set<String> mine, Map<String, int> counts})> fetchMyDayHearts(
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return (mine: <String>{}, counts: <String, int>{});
+    final rows = await _client
+        .from('my_day_likes')
+        .select('my_day_id, user_id')
+        .inFilter('my_day_id', ids);
+    final mine = <String>{};
+    final counts = <String, int>{};
+    for (final r in rows) {
+      final id = '${r['my_day_id']}';
+      if (r['user_id'] == currentUserId) mine.add(id);
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return (mine: mine, counts: counts);
+  }
+
+  Future<void> setMyDayHeart(String myDayId, bool on) async {
+    if (on) {
+      await _client
+          .from('my_day_likes')
+          .upsert(
+            {'my_day_id': myDayId, 'user_id': currentUserId},
+            onConflict: 'my_day_id,user_id',
+            ignoreDuplicates: true,
+          );
+    } else {
+      await _client
+          .from('my_day_likes')
+          .delete()
+          .eq('my_day_id', myDayId)
+          .eq('user_id', currentUserId);
+    }
   }
 
   Future<void> deleteMyDay(MyDayItem item) async {

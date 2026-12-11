@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -8,19 +9,28 @@ import '../../../core/logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/eco_colors.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/eco_sheet.dart';
+import '../../notifications/data/notifications_controller.dart';
+import '../../notifications/presentation/activity_list.dart';
+import '../../notifications/presentation/open_notification.dart';
 import '../data/announcement_repository.dart';
 import 'release_update_dialog.dart';
 
 part 'announcement_list.dart';
 
-class AnnouncementBell extends StatefulWidget {
-  const AnnouncementBell({super.key});
+/// The bell on Home: Activity (hearts, comments, follows) and
+/// Announcements (admin posts and app updates) in one sheet.
+class AnnouncementBell extends ConsumerStatefulWidget {
+  const AnnouncementBell({super.key, this.iconColor = Colors.white});
+
+  /// Bell colour: white on the photo, dark on the light top bar.
+  final Color iconColor;
 
   @override
-  State<AnnouncementBell> createState() => _AnnouncementBellState();
+  ConsumerState<AnnouncementBell> createState() => _AnnouncementBellState();
 }
 
-class _AnnouncementBellState extends State<AnnouncementBell> {
+class _AnnouncementBellState extends ConsumerState<AnnouncementBell> {
   final _repository = AnnouncementRepository();
   List<AnnouncementItem> _items = [];
   Set<String> _readIds = {};
@@ -199,9 +209,11 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
   }
 
   Future<void> _openAnnouncements() async {
+    // Opening the bell refreshes Activity in case a live update was missed.
+    unawaited(ref.read(notificationsProvider.notifier).refresh());
     await _initialLoad;
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showEcoSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -210,21 +222,37 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
         maxHeight: MediaQuery.sizeOf(context).height * 0.92,
       ),
       builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => _AnnouncementList(
-          items: _items,
-          loading: _loading,
-          announcementError: _announcementError,
-          releaseError: _releaseError,
-          readIds: _readIds,
-          onMarkAllRead: () => _markAllRead(setSheetState, sheetContext),
-          onOpen: (item) {
-            unawaited(_markRead(item, setSheetState));
-            _openItem(item);
-          },
+        builder: (context, setSheetState) => _BellSheet(
+          startOnActivity:
+              ref.read(notificationsProvider).unreadCount > 0 ||
+              _unreadAnnouncements == 0,
+          announcementsUnread: _unreadAnnouncements,
+          activity: ActivityList(
+            onOpen: (group) {
+              Navigator.pop(sheetContext);
+              unawaited(openNotification(this.context, ref, group));
+            },
+            onFollowBack: (n) => unawaited(followBack(this.context, ref, n)),
+          ),
+          announcements: _AnnouncementList(
+            items: _items,
+            loading: _loading,
+            announcementError: _announcementError,
+            releaseError: _releaseError,
+            readIds: _readIds,
+            onMarkAllRead: () => _markAllRead(setSheetState, sheetContext),
+            onOpen: (item) {
+              unawaited(_markRead(item, setSheetState));
+              _openItem(item);
+            },
+          ),
         ),
       ),
     );
   }
+
+  int get _unreadAnnouncements =>
+      _items.where((item) => !_readIds.contains(item.id)).length;
 
   Future<void> _markAllRead(
     StateSetter setSheetState,
@@ -588,16 +616,102 @@ class _AnnouncementBellState extends State<AnnouncementBell> {
 
   @override
   Widget build(BuildContext context) {
-    final unreadCount = _items
-        .where((item) => !_readIds.contains(item.id))
-        .length;
+    // Count announcements only once their read state has loaded, so the
+    // badge never flashes every announcement as unread first.
+    final unreadCount =
+        (_loading ? 0 : _unreadAnnouncements) +
+        ref.watch(notificationsProvider).unreadCount;
     return IconButton(
-      tooltip: 'Announcements and updates',
+      tooltip: unreadCount == 0
+          ? 'Notifications'
+          : 'Notifications, $unreadCount unread',
       onPressed: _openAnnouncements,
       icon: Badge(
         isLabelVisible: unreadCount > 0,
         label: Text(unreadCount > 9 ? '9+' : '$unreadCount'),
-        child: const Icon(Icons.notifications_none, color: Colors.white),
+        child: Icon(Icons.notifications_none, color: widget.iconColor),
+      ),
+    );
+  }
+}
+
+/// Activity · N | Announcements chips above the two lists.
+class _BellSheet extends ConsumerStatefulWidget {
+  const _BellSheet({
+    required this.startOnActivity,
+    required this.announcementsUnread,
+    required this.activity,
+    required this.announcements,
+  });
+
+  final bool startOnActivity;
+  final int announcementsUnread;
+  final Widget activity;
+  final Widget announcements;
+
+  @override
+  ConsumerState<_BellSheet> createState() => _BellSheetState();
+}
+
+class _BellSheetState extends ConsumerState<_BellSheet> {
+  late bool _activity = widget.startOnActivity;
+
+  @override
+  Widget build(BuildContext context) {
+    final activityUnread = ref.watch(notificationsProvider).unreadCount;
+    Widget chip(String label, int count, bool selected, VoidCallback onTap) {
+      final eco = context.eco;
+      return Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? eco.greenInk : eco.surfaceMuted,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Text(
+                count > 0 ? '$label \u00b7 $count' : label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  color: selected ? Colors.white : eco.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.86,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Row(
+              children: [
+                chip('Activity', activityUnread, _activity, () {
+                  setState(() => _activity = true);
+                }),
+                const SizedBox(width: 8),
+                chip(
+                  'Announcements',
+                  widget.announcementsUnread,
+                  !_activity,
+                  () => setState(() => _activity = false),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _activity ? widget.activity : widget.announcements,
+          ),
+        ],
       ),
     );
   }

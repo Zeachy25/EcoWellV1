@@ -16,14 +16,19 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/auth/presentation/reset_code_screen.dart';
 import '../features/auth/presentation/reset_password_screen.dart';
+import '../features/auth/presentation/sign_in_transition_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verify_email_screen.dart';
+import '../features/community/domain/follow_list_entry.dart';
 import '../features/community/domain/post_attachment.dart';
 import '../features/community/presentation/create_post_screen.dart';
+import '../features/community/presentation/follow_list_screen.dart';
 import '../features/community/presentation/post_detail_screen.dart';
 import '../features/community/presentation/user_profile_screen.dart';
 import '../features/dashboard/domain/dashboard_models.dart';
 import '../features/dashboard/presentation/visit_detail_screen.dart';
+import '../features/explore/domain/recommended_place.dart';
+import '../features/explore/presentation/recommended_screen.dart';
 import '../features/map/domain/green_space.dart';
 import '../features/map/presentation/location_detail_screen.dart';
 import '../features/navigation/presentation/navigation_screen.dart';
@@ -35,6 +40,8 @@ import '../features/runs/presentation/run_history_screen.dart';
 import '../features/runs/presentation/run_playback_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/presentation/main_shell.dart';
+import '../features/stress/presentation/stress_check_screen.dart';
+import '../features/stress/presentation/stress_history_screen.dart';
 import '../features/visit/presentation/visit_flow_screen.dart';
 import '../features/weather/presentation/weather_forecast_screen.dart';
 import 'auth_flags.dart';
@@ -121,9 +128,11 @@ String? redirectFor({
   final signedOutOnly = _signedOutOnlyPages.contains(loc);
 
   if (!loggedIn && !signedOutOnly) return '/login';
-  // A pending shared-post link is opened by GoRouterRefreshStream right
-  // after sign-in; the redirect itself only decides, it changes nothing.
-  if (loggedIn && signedOutOnly) return '/home';
+  // Just signed in on one of these pages: the welcome transition, which
+  // then goes Home (or to Complete Profile). A pending shared-post link is
+  // opened by GoRouterRefreshStream right after sign-in; the redirect itself
+  // only decides, it changes nothing.
+  if (loggedIn && signedOutOnly) return '/welcome';
 
   // The code screens need the email address passed in.
   if ((loc == '/verify-email' || loc == '/reset-code') && extra is! String) {
@@ -163,6 +172,11 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
   ),
   routes: [
     GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
+    // "Signing in…" / "Welcome back" right after logging in or signing up.
+    GoRoute(
+      path: '/welcome',
+      builder: (_, _) => const SignInTransitionScreen(),
+    ),
     GoRoute(path: '/onboarding', builder: (_, _) => const OnboardingScreen()),
     GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
     GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
@@ -191,8 +205,35 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
     ),
     // After login the user lands in the main app frame (Home tab first).
     GoRoute(path: '/home', builder: (_, _) => const MainShell()),
-    GoRoute(path: '/ai', builder: (_, _) => const AiChatScreen()),
+    // `extra` may carry a question to send right away (the app tour).
+    GoRoute(
+      path: '/ai',
+      builder: (_, state) => AiChatScreen(
+        initialMessage: switch (state.extra) {
+          final String message => message,
+          _ => null,
+        },
+      ),
+    ),
     GoRoute(path: '/weather', builder: (_, _) => const WeatherForecastScreen()),
+    GoRoute(
+      path: '/stress-check',
+      builder: (_, _) => const StressCheckScreen(),
+    ),
+    GoRoute(
+      path: '/stress-history',
+      builder: (_, _) => const StressHistoryScreen(),
+    ),
+    // "See all" for recommended green spaces (Home and Explore).
+    GoRoute(
+      path: '/recommended',
+      // extra: the PlaceRanking to open on (the chip picked on Home).
+      builder: (_, state) => RecommendedScreen(
+        initialRanking: state.extra is PlaceRanking
+            ? state.extra! as PlaceRanking
+            : PlaceRanking.calming,
+      ),
+    ),
     GoRoute(
       path: '/location/:id',
       builder: (_, state) => switch (state.extra) {
@@ -218,6 +259,17 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
       path: '/u/:id',
       builder: (_, state) =>
           UserProfileScreen(userId: state.pathParameters['id'] ?? ''),
+    ),
+    // Followers / Following of a user; ?tab=following opens the 2nd tab.
+    GoRoute(
+      path: '/u/:id/follows',
+      builder: (_, state) => FollowListScreen(
+        userId: state.pathParameters['id'] ?? '',
+        name: state.extra is String ? state.extra! as String : '',
+        initial: state.uri.queryParameters['tab'] == 'following'
+            ? FollowListKind.following
+            : FollowListKind.followers,
+      ),
     ),
     GoRoute(path: '/run', builder: (_, _) => const RecordRunScreen()),
     GoRoute(path: '/runs', builder: (_, _) => const RunHistoryScreen()),

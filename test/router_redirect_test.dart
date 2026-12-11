@@ -36,6 +36,7 @@ void main() {
   group('signed out', () {
     test('app pages send the user to log in', () {
       expect(go('/home', loggedIn: false), '/login');
+      expect(go('/welcome', loggedIn: false), '/login');
       expect(go('/post/42', loggedIn: false), '/login');
       expect(go('/location/p1', loggedIn: false), '/login');
     });
@@ -55,9 +56,15 @@ void main() {
   });
 
   group('signed in', () {
-    test('sign-in pages send the user Home', () {
-      expect(go('/login'), '/home');
-      expect(go('/onboarding'), '/home');
+    test('sign-in pages send the user to the welcome transition', () {
+      expect(go('/login'), '/welcome');
+      expect(go('/register'), '/welcome');
+      expect(go('/verify-email', extra: 'a@b.c'), '/welcome');
+      expect(go('/onboarding'), '/welcome');
+    });
+
+    test('the welcome transition stays open', () {
+      expect(go('/welcome'), isNull);
     });
 
     test('app pages stay open', () {

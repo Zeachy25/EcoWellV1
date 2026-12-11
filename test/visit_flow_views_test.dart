@@ -1,9 +1,10 @@
 import 'package:ecowell/core/constants/pss4.dart';
 import 'package:ecowell/features/dashboard/data/dashboard_repository.dart';
 import 'package:ecowell/features/dashboard/domain/dashboard_models.dart';
+import 'package:ecowell/features/visit/domain/stress_band.dart';
 import 'package:ecowell/features/visit/domain/visit_models.dart';
 import 'package:ecowell/features/visit/presentation/pss_questionnaire.dart';
-import 'package:ecowell/features/visit/presentation/visit_baseline_view.dart';
+import 'package:ecowell/features/visit/presentation/visit_active_view.dart';
 import 'package:ecowell/features/visit/presentation/visit_complete_view.dart';
 import 'package:ecowell/features/visit/presentation/visit_result_view.dart';
 import 'package:flutter/material.dart';
@@ -49,8 +50,8 @@ void main() {
     await _pump(
       tester,
       PssQuestionnaire(
-        eyebrow: 'Before your visit',
-        title: 'Welcome to Mini Forest',
+        eyebrow: "You're here",
+        title: 'You made it to Mini Forest!',
         intro: 'Answer 4 quick questions.',
         submitLabel: 'Continue',
         onSubmit: (a) => sent = a,
@@ -71,22 +72,40 @@ void main() {
     expect(sent, [0, 1, 2, 3]);
   });
 
-  testWidgets('starting point shows the PSS-4 total of the answers', (
+  testWidgets('the visit puts the exercises first, score without "of 16"', (
     tester,
   ) async {
-    var started = false;
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    var ended = false;
     await _pump(
       tester,
-      VisitBaselineView(
-        placeName: 'Mini Forest',
-        preAnswers: const [2, 1, 1, 2], // 2 + 3 + 3 + 2 = 10
-        onStart: () => started = true,
+      // The breathing circle repeats forever; with less motion it is still,
+      // so the test can settle.
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: VisitActiveView(
+            placeName: 'Mini Forest',
+            elapsed: '12:30',
+            preScore: 10,
+            onEnd: () => ended = true,
+            onCancel: () {},
+          ),
+        ),
       ),
     );
 
-    expect(find.textContaining('10 of 16'), findsOneWidget);
-    await tester.tap(find.text('Start visit'));
-    expect(started, isTrue);
+    expect(find.text('Breathing'), findsOneWidget);
+    expect(find.text('Grounding'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Your stress score: 10, Moderate stress'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('of 16'), findsNothing);
+    expect(find.text('12:30'), findsOneWidget);
+    await tester.tap(find.text('End visit'));
+    expect(ended, isTrue);
   });
 
   testWidgets('result shows the score, its band and before / after', (
@@ -104,7 +123,11 @@ void main() {
     expect(find.text('points calmer'), findsOneWidget);
     expect(find.text('Moderate improvement'), findsOneWidget);
     expect(
-      find.bySemanticsLabel(RegExp('before 9, after 5')),
+      find.bySemanticsLabel('When you arrived: 9, Moderate stress'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('When you left: 5, Low stress'),
       findsOneWidget,
     );
     expect(find.textContaining('dropped by 4 points'), findsOneWidget);
@@ -155,5 +178,21 @@ void main() {
     expect(find.text('Day 5'), findsOneWidget);
     await tester.tap(find.text('Done'));
     expect(done, isTrue);
+  });
+
+  group('StressLevel (one score, without "of 16")', () {
+    test('0-5 low, 6-10 moderate, 11-16 high', () {
+      expect(StressLevel.of(0), StressLevel.low);
+      expect(StressLevel.of(5), StressLevel.low);
+      expect(StressLevel.of(6), StressLevel.moderate);
+      expect(StressLevel.of(10), StressLevel.moderate);
+      expect(StressLevel.of(11), StressLevel.high);
+      expect(StressLevel.of(16), StressLevel.high);
+    });
+
+    test('labels say the level in words', () {
+      expect(StressLevel.of(8).label, 'Moderate stress');
+      expect(StressLevel.low.range, '0–5 Low');
+    });
   });
 }

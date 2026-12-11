@@ -3,10 +3,17 @@ part of 'home_screen.dart';
 // The nearby green spaces list on Home and its place cards.
 
 class _PlacesSection extends ConsumerStatefulWidget {
-  const _PlacesSection({this.searchQuery = '', this.searchResults = false});
+  const _PlacesSection({
+    this.searchQuery = '',
+    this.searchResults = false,
+    this.excludeId,
+  });
 
   final String searchQuery;
   final bool searchResults;
+
+  /// Left out of the list (the place already shown as "Nearest green space").
+  final String? excludeId;
 
   @override
   ConsumerState<_PlacesSection> createState() => _PlacesSectionState();
@@ -151,7 +158,7 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
         // Same matching rule as the Map screen's search.
         final filtered = searching
             ? filterPlaces(spaces, query: q)
-            : spaces;
+            : spaces.where((s) => s.id != widget.excludeId);
         final matches = searching
             ? filtered.toList()
             : filtered.take(5).toList();
@@ -304,23 +311,19 @@ class _PlaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final g = context.glass;
     final addr = address?.trim() ?? '';
     final subtitle = addr.isEmpty ? category : '$category · $addr';
 
     return GestureDetector(
       onTap: onTap,
+      // Liquid Glass: see-through card with a thin light border.
       child: Container(
         decoration: BoxDecoration(
-          color: context.eco.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: context.eco.cardBorder),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF143D2B).withValues(alpha: 0.07),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          color: g.fill,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: g.border),
+          boxShadow: g.shadow == null ? null : [g.shadow!],
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -341,6 +344,18 @@ class _PlaceCard extends StatelessWidget {
                           placeholder: (context, url) => _fallback(),
                           errorWidget: (context, url, error) => _fallback(),
                         ),
+                  // The photo fades into the dark card.
+                  if (g.isDark)
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0.55, 1],
+                          colors: [Color(0x00071410), Color(0x8C071410)],
+                        ),
+                      ),
+                    ),
                   if (quietLabel != null)
                     Positioned(
                       top: 12,
@@ -354,15 +369,22 @@ class _PlaceCard extends StatelessWidget {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.94),
+                              color: g.isDark
+                                  ? const Color(0x38FFFFFF)
+                                  : const Color(0xD1FFFFFF),
                               borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: g.isDark
+                                    ? const Color(0x59FFFFFF)
+                                    : Colors.white,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.volume_mute_outlined,
-                                  color: AppColors.primaryGreen,
+                                  color: g.accent,
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
@@ -370,8 +392,7 @@ class _PlaceCard extends StatelessWidget {
                                   quietLabel!,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    // Always on the white pill, also in dark mode.
-                                    color: AppColors.forestDark,
+                                    color: g.text,
                                     fontSize: Responsive.fontSize(context, 12),
                                   ),
                                 ),
@@ -409,7 +430,7 @@ class _PlaceCard extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.location_on_outlined,
-                        color: context.eco.accent,
+                        color: g.accent,
                         size: 15,
                       ),
                       const SizedBox(width: 3),
@@ -429,12 +450,16 @@ class _PlaceCard extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
+            Container(
+              margin: EdgeInsets.only(top: Responsive.size(context, 8)),
               padding: EdgeInsets.fromLTRB(
                 Responsive.size(context, 6),
                 Responsive.size(context, 2),
-                Responsive.size(context, 6),
+                Responsive.size(context, 8),
                 Responsive.size(context, 4),
+              ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: g.divider)),
               ),
               child: Row(
                 children: [
@@ -458,18 +483,26 @@ class _PlaceCard extends StatelessWidget {
                             ? Icons.favorite
                             : Icons.favorite_border,
                         key: ValueKey(social.likedByMe),
-                        color: Colors.red,
-                        size: 22,
+                        color: social.likedByMe
+                            ? (g.isDark
+                                  ? const Color(0xFFFF7A8A)
+                                  : const Color(0xFFE0566F))
+                            : g.textSecondary,
+                        size: 20,
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Share place',
                     onPressed: onShare,
+                    style: IconButton.styleFrom(
+                      backgroundColor: g.chipFill,
+                    ),
                     icon: Icon(
                       Icons.share_outlined,
-                      color: context.eco.greenInk,
-                      size: 21,
+                      color: g.textSecondary,
+                      size: 19,
                     ),
                   ),
                 ],
@@ -568,10 +601,166 @@ class _CardAction extends StatelessWidget {
         icon: icon,
         label: Text('$count'),
         style: TextButton.styleFrom(
-          foregroundColor: context.eco.textPrimary,
-          minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          foregroundColor: context.glass.text,
+          backgroundColor: context.glass.chipFill,
+          minimumSize: const Size(48, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// "Recommended for you": a row of photo cards, ranked by ONE thing
+/// visitors give after a visit (chips: Most calming, Quietest, Top rated,
+/// Most visited). No combined score. Hidden until some place has enough
+/// visits or ratings for any ranking.
+class _RecommendedSection extends ConsumerStatefulWidget {
+  const _RecommendedSection({required this.position});
+
+  final Position? position;
+
+  @override
+  ConsumerState<_RecommendedSection> createState() =>
+      _RecommendedSectionState();
+}
+
+class _RecommendedSectionState extends ConsumerState<_RecommendedSection> {
+  PlaceRanking _ranking = PlaceRanking.calming;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = ref.watch(recommendedPlacesProvider).value ?? const [];
+    final anyRanked = PlaceRanking.values.any(
+      (r) => all.any((p) => p.rankable(r)),
+    );
+    if (!anyRanked) return const SizedBox.shrink();
+    final places = rankPlaces(all, _ranking).take(8).toList();
+    final g = context.glass;
+    final pad = Responsive.size(context, 16);
+    return Padding(
+      padding: EdgeInsets.only(bottom: Responsive.size(context, 12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad, 10, 4, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _GlassHeading(
+                    'Recommended for you',
+                    subtitle: _ranking.subtitle,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push<void>(
+                    '/recommended',
+                    extra: _ranking,
+                  ),
+                  style: TextButton.styleFrom(foregroundColor: g.accent),
+                  child: const Text('See all'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: pad),
+              itemCount: PlaceRanking.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) {
+                final r = PlaceRanking.values[i];
+                return _RankingChip(
+                  label: r.label,
+                  selected: r == _ranking,
+                  onTap: () => setState(() => _ranking = r),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (places.isEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 8),
+              child: Text(
+                'No place has $kMinRankingCount or more '
+                '${_ranking == PlaceRanking.quiet || _ranking == PlaceRanking.rated ? 'ratings' : 'visits'} '
+                'for this yet.',
+                style: TextStyle(fontSize: 13, color: g.textSecondary),
+              ),
+            )
+          else
+            SizedBox(
+              height: 212,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                itemCount: places.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, i) => RecommendedCard(
+                  place: places[i],
+                  glass: true,
+                  ranking: _ranking,
+                  rank: i + 1,
+                  badge: i < 3,
+                  distanceMeters: distanceTo(places[i].space, widget.position),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One ranking choice on Home (frosted; filled when selected).
+class _RankingChip extends StatelessWidget {
+  const _RankingChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = context.glass;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? g.accent : g.chipFill,
+        shape: StadiumBorder(
+          side: BorderSide(color: selected ? g.accent : g.border),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? g.onAccent : g.text,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

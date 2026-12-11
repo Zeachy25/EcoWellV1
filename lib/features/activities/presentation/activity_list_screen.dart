@@ -79,7 +79,12 @@ class ActivityListScreen extends ConsumerWidget {
             return const Center(child: Text('No exercises yet.'));
           }
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              16 + MediaQuery.viewPaddingOf(context).bottom,
+            ),
             itemCount: items.length + 1,
             itemBuilder: (context, i) {
               if (i == 0) {

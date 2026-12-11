@@ -29,6 +29,8 @@ class PostSharePreview extends StatelessWidget {
     final address = (post.placeAddress ?? '').trim();
     final placeLine = address.isEmpty
         ? post.placeName
+        : post.placeName.isEmpty
+        ? address
         : '${post.placeName} · $address';
 
     return Container(

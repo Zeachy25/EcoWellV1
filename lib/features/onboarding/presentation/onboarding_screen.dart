@@ -1,50 +1,72 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/background_pattern.dart';
+import '../../../shared/widgets/glow_badge.dart';
 import '../data/onboarding_storage.dart';
 
+/// One step of the "how EcoWell works" guide.
 class _OnboardingPage {
   const _OnboardingPage({
-    required this.icon,
+    required this.image,
+    required this.glow,
     required this.title,
     required this.description,
+    required this.steps,
   });
-  final IconData icon;
+
+  /// Round 3D badge in assets/onboarding/.
+  final String image;
+
+  /// Colour of the badge's glow and pulsing rings.
+  final Color glow;
   final String title;
   final String description;
+
+  /// Short lines shown as a numbered list.
+  final List<String> steps;
 }
 
 const _pages = [
   _OnboardingPage(
-    icon: Icons.park,
-    title: 'Find calm nearby',
+    image: 'assets/onboarding/badge_welcome.png',
+    glow: Color(0xFF38B289),
+    title: 'Welcome to EcoWell',
     description:
-        'Discover parks, mangroves and other green spaces around you, '
-        'with Quiet Scores shared by other visitors.',
+        'Feel calmer by spending time in nature. EcoWell helps you:',
+    steps: [
+      'Find calm green spaces near you',
+      'See how much your stress goes down',
+      'Get gentle help anytime from EcoWell AI',
+    ],
   ),
   _OnboardingPage(
-    icon: Icons.psychology,
-    title: 'See how you feel',
-    description:
-        'Answer a short 4-question check before and after each visit '
-        'to see your Stress Reduction Score.',
+    image: 'assets/onboarding/badge_visit.png',
+    glow: Color(0xFF52B788),
+    title: 'How a visit works',
+    description: 'Every visit has three simple parts:',
+    steps: [
+      'Pick a green space on the Map',
+      'Answer 4 quick questions when you arrive',
+      'Answer them again when you leave',
+    ],
   ),
   _OnboardingPage(
-    icon: Icons.self_improvement,
-    title: 'Relax with guidance',
+    image: 'assets/onboarding/badge_progress.png',
+    glow: Color(0xFFFF7A29),
+    title: 'See what changed',
     description:
-        'Try breathing and grounding exercises, and chat with the '
-        'AI coach when you need a little support.',
-  ),
-  _OnboardingPage(
-    icon: Icons.trending_up,
-    title: 'Build a healthy habit',
-    description:
-        'Keep your visit streak, track your progress, and share your '
-        'moments with the EcoWell community.',
+        'EcoWell compares your answers and gives you a Stress Reduction '
+        'Score.',
+    steps: [
+      'See your score after every visit',
+      'Build a streak by visiting often',
+      'Track your progress over time',
+    ],
   ),
 ];
 
@@ -81,11 +103,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // --- design only: old look ---
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final badgeSize = size.width * 0.46;
+    // Capped by height too, so the text fits on short phones.
+    final badgeSize = math.min(size.width * 0.46, size.height * 0.21);
 
     return Scaffold(
       backgroundColor: context.eco.surface,
@@ -132,35 +154,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
               const Spacer(),
 
-              // Center circular hero badge (icon changes with the page)
-              Container(
-                width: badgeSize,
-                height: badgeSize,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF1E6C54), Color(0xFF104434)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0F3A2C).withValues(alpha: 0.35),
-                      blurRadius: 28,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: Icon(
-                      _pages[_page].icon,
-                      key: ValueKey(_page),
-                      size: 76,
-                      color: const Color(0xFF8DE2C8),
-                    ),
-                  ),
+              // 3D badge with a pulsing glow (changes with the page)
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: GlowBadge(
+                  key: ValueKey(_page),
+                  image: _pages[_page].image,
+                  color: _pages[_page].glow,
+                  size: badgeSize,
                 ),
               ),
 
@@ -189,45 +190,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        height: Responsive.size(context, 140),
+                        height: Responsive.size(context, 186),
                         child: PageView.builder(
                           controller: _controller,
                           itemCount: _pages.length,
                           onPageChanged: (i) => setState(() => _page = i),
-                          itemBuilder: (context, i) {
-                            final p = _pages[i];
-                            return SingleChildScrollView(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    p.title,
-                                    style: TextStyle(
-                                      fontSize:
-                                          Responsive.fontSize(context, 23),
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                      height: 1.22,
-                                      letterSpacing: -0.3,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    p.description,
-                                    style: TextStyle(
-                                      fontSize:
-                                          Responsive.fontSize(context, 13),
-                                      fontWeight: FontWeight.w400,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.9),
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
+                          itemBuilder: (context, i) =>
+                              _GuideStep(page: _pages[i], index: i),
                         ),
                       ),
                       SizedBox(height: Responsive.size(context, 12)),
@@ -376,6 +345,95 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The text of one page: step label, title, description and the
+/// numbered lines.
+class _GuideStep extends StatelessWidget {
+  const _GuideStep({required this.page, required this.index});
+
+  final _OnboardingPage page;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final bodySize = Responsive.fontSize(context, 13);
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'STEP ${index + 1} OF ${_pages.length}',
+            style: TextStyle(
+              fontSize: Responsive.fontSize(context, 11),
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+              color: Colors.white.withValues(alpha: 0.75),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            page.title,
+            style: TextStyle(
+              fontSize: Responsive.fontSize(context, 23),
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              height: 1.22,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            page.description,
+            style: TextStyle(
+              fontSize: bodySize,
+              color: Colors.white.withValues(alpha: 0.9),
+              height: 1.35,
+            ),
+          ),
+          for (var n = 0; n < page.steps.length; n++)
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: Responsive.size(context, 20),
+                    height: Responsive.size(context, 20),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.22),
+                    ),
+                    child: Text(
+                      '${n + 1}',
+                      style: TextStyle(
+                        fontSize: Responsive.fontSize(context, 11),
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      page.steps[n],
+                      style: TextStyle(
+                        fontSize: bodySize,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

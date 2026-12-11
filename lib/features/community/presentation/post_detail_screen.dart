@@ -121,6 +121,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
           onShare: () => sharePost(post),
           onMenu: (a) => onPostMenu(post, a),
           onAuthorTap: (userId) => context.push('/u/$userId'),
+          fullCaption: true,
         ),
       ],
     );

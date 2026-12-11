@@ -10,7 +10,9 @@ import '../../../core/theme/eco_colors.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/widgets/async_ui/async_ui.dart';
+import '../../../shared/widgets/glass.dart';
 import '../data/community_repository.dart';
+import '../data/user_profile_repository.dart';
 import '../domain/community_models.dart';
 import 'home_widgets.dart';
 import 'user_avatar.dart';
@@ -23,9 +25,14 @@ class SuggestedUsersSection extends ConsumerStatefulWidget {
     this.title = 'Suggested',
     this.onSeeAll,
     this.onFollowChanged,
+    this.compact = false,
   });
 
   final String title;
+
+  /// A row of round avatars with a small follow button on each (the
+  /// Liquid Glass Home) instead of the larger cards.
+  final bool compact;
   final VoidCallback? onSeeAll;
   final ValueChanged<SuggestedUser>? onFollowChanged;
 
@@ -100,7 +107,11 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
     );
     _replace(updated);
     try {
-      await ref.read(communityRepositoryProvider).setFollow(u.id, now);
+      final repo = ref.read(communityRepositoryProvider);
+      await repo.setFollow(u.id, now);
+      ref
+        ..invalidate(userProfileProvider(u.id))
+        ..invalidate(userProfileProvider(repo.currentUserId));
       widget.onFollowChanged?.call(updated);
     } catch (e) {
       logDebug('Follow change failed: $e');
@@ -156,6 +167,19 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
           fontSize: Responsive.fontSize(context, 13),
         ),
       );
+    } else if (widget.compact) {
+      body = SizedBox(
+        height: 92,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: users.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 14),
+          itemBuilder: (context, i) => _CompactSuggested(
+            user: users[i],
+            onFollow: () => _toggleFollow(users[i]),
+          ),
+        ),
+      );
     } else {
       body = SizedBox(
         height: Responsive.size(context, 212),
@@ -186,6 +210,102 @@ class _SuggestedUsersSectionState extends ConsumerState<SuggestedUsersSection> {
         SizedBox(height: Responsive.size(context, 12)),
         body,
       ],
+    );
+  }
+}
+
+/// Round avatar, first name, and a small + / ✓ button to follow.
+class _CompactSuggested extends StatelessWidget {
+  const _CompactSuggested({required this.user, required this.onFollow});
+
+  final SuggestedUser user;
+  final VoidCallback onFollow;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = context.glass;
+    final first = user.name.trim().split(RegExp(r'\s+')).first;
+    return SizedBox(
+      width: 64,
+      child: Column(
+        children: [
+          SizedBox(
+            width: 60,
+            height: 60,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Semantics(
+                  button: true,
+                  label: 'Open ${user.name}\'s profile',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => context.push('/u/${user.id}'),
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: g.accent.withValues(alpha: 0.5),
+                          width: 2,
+                        ),
+                      ),
+                      child: UserAvatar(
+                        name: user.name,
+                        url: user.avatarUrl,
+                        radius: 26,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Tooltip(
+                    message: user.following
+                        ? 'Following ${user.name}'
+                        : 'Follow ${user.name}',
+                    child: Material(
+                      color: user.following
+                          ? const Color(0xFF2E9E6E)
+                          : g.accent,
+                      shape: CircleBorder(
+                        side: BorderSide(color: g.background, width: 2),
+                      ),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: onFollow,
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Icon(
+                            user.following ? Icons.check : Icons.add,
+                            size: 16,
+                            color: user.following
+                                ? Colors.white
+                                : g.onAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            first,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: Responsive.fontSize(context, 12),
+              color: context.eco.textPrimary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

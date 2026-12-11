@@ -464,7 +464,8 @@ class _LiveStats extends StatelessWidget {
       child: Row(
         children: [
           stat('Distance', formatKm(position.meters), 'km'),
-          stat('Time', formatTimer(secs), 'min'),
+          // Moving time, the same time the average pace uses.
+          stat('Moving', formatTimer(secs), 'time'),
           // Average so far; "-" for the first few metres.
           stat('Pace', pace == null ? '-' : formatPace(pace), '/km'),
         ],
