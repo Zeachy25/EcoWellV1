@@ -741,8 +741,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         Padding(
           padding: pad,
           child: const _GlassHeading(
-            'Calm places for you',
-            subtitle: 'Ranked by wellness score',
+            'Green Spaces',
+            subtitle: 'Places to visit and unwind',
           ),
         ),
         SizedBox(height: Responsive.size(context, 12)),
