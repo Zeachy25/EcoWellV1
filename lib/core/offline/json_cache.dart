@@ -71,6 +71,8 @@ class JsonCache {
       'place_review_summary:',
       'stress_checks:', // health data: "Check my stress" results
       'visit_habits:', // visit times and stress results
+      'seen_posts:', // which feed posts were seen on this phone
+      'visited_places:', // where the user finished visits
     ]);
   }
 }
@@ -95,6 +97,12 @@ abstract final class CacheKeys {
 
   /// The first page of one user's posts (profile timeline, offline).
   static String userPosts(String uid) => 'user_posts:$uid';
+
+  /// Green spaces where the user finished a visit (per account).
+  static String visitedPlaces(String uid) => 'visited_places:$uid';
+
+  /// Feed posts seen on this phone (per account), to put unseen first.
+  static String seenPosts(String uid) => 'seen_posts:$uid';
 
   /// Recent visit start times and Stress Reduction Scores (per account),
   /// for the habit-based "best time outside" line.

@@ -1,5 +1,9 @@
 part of 'home_screen.dart';
 
+/// Bumped by Home's pull-to-refresh: the "Green spaces" list then moves on
+/// to its next set of places, as on a new app open.
+final _placesRefresh = ValueNotifier<int>(0);
+
 // The nearby green spaces list on Home and its place cards.
 
 class _PlacesSection extends ConsumerStatefulWidget {
@@ -26,10 +30,39 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
 
   CommunityRepository get _community => ref.read(communityRepositoryProvider);
 
+  /// Where this app open's set of places starts (see pickHomePlaces).
+  int _offset = 0;
+  static const _offsetKey = 'home_places_offset';
+  static const _shown = 5;
+
   @override
   void initState() {
     super.initState();
     _loadPlaceSocial();
+    if (!widget.searchResults) {
+      _nextOffset();
+      _placesRefresh.addListener(_nextOffset);
+    }
+  }
+
+  @override
+  void dispose() {
+    _placesRefresh.removeListener(_nextOffset);
+    super.dispose();
+  }
+
+  /// Moves on [_shown] places on each app open (Home stays open behind the
+  /// other tabs, so once per launch) and on each pull-to-refresh; saved
+  /// for next time.
+  Future<void> _nextOffset() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getInt(_offsetKey) ?? 0;
+      await prefs.setInt(_offsetKey, (saved + _shown) % 100000);
+      if (mounted) setState(() => _offset = saved);
+    } catch (e) {
+      logDebug('Home places offset not saved: $e');
+    }
   }
 
   PlaceSocial _socialFor(String placeId) =>
@@ -159,9 +192,16 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
         final filtered = searching
             ? filterPlaces(spaces, query: q)
             : spaces.where((s) => s.id != widget.excludeId);
+        final visited =
+            ref.watch(visitedPlaceIdsProvider).value ?? const <String>{};
         final matches = searching
             ? filtered.toList()
-            : filtered.take(5).toList();
+            : pickHomePlaces(
+                filtered.toList(),
+                visited: (s) => visited.contains(s.id),
+                offset: _offset,
+                count: _shown,
+              );
 
         if (matches.isEmpty) {
           return Padding(
@@ -256,6 +296,22 @@ class _PlacesSectionState extends ConsumerState<_PlacesSection> {
                 liking: _likingPlaces.contains(s.id),
                 onLike: () => _toggleLike(s.id),
                 onShare: () => _sharePlace(s),
+              ),
+            ),
+          // Only some places fit here: the Map tab lists them all.
+          if (!searching && filtered.length > matches.length)
+            Padding(
+              padding: EdgeInsets.only(left: pad.left, right: pad.right),
+              child: Center(
+                child: TextButton(
+                  onPressed: () =>
+                      ref.read(shellTabProvider.notifier).select(2),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.glass.accent,
+                    minimumSize: const Size(48, 44),
+                  ),
+                  child: Text('See all ${filtered.length} green spaces'),
+                ),
               ),
             ),
         ];

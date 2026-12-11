@@ -449,7 +449,9 @@ class _GlassGreeting extends ConsumerWidget {
     final line =
         (hours == null
             ? null
-            : bestTimeLine(hours, DateTime.now(), habits)) ??
+            : bestTimeLine(hours, DateTime.now(), habits) ??
+                  // Evening: no good hour left today.
+                  bestTimeTomorrow(hours, DateTime.now())) ??
         (current == null ? null : shortWeatherTip(current));
     final canSpeak = first.isNotEmpty && onSpeak != null;
     final shadows = context.glass.isDark ? null : _photoTextShadow;

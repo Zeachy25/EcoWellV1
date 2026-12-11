@@ -13,7 +13,9 @@ import '../../../shared/widgets/async_ui/async_ui.dart';
 import '../../../shared/widgets/offline_note.dart';
 import '../../../shared/widgets/underline_tabs.dart';
 import '../../community/data/community_repository.dart';
+import '../../community/data/seen_posts.dart';
 import '../../community/domain/community_models.dart';
+import '../../community/domain/feed_order.dart';
 import '../../community/presentation/create_my_day_screen.dart';
 import '../../community/presentation/my_day_row.dart';
 import '../../community/presentation/my_day_viewer.dart';
@@ -36,6 +38,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     with PostActions<ExploreScreen> {
   static const _pageSize = 20;
 
+  /// The first load takes more posts, so there is more to order: unseen
+  /// first, then seen ones shuffled (see orderFeed).
+  static const _firstPageSize = 50;
+
   final _scroll = ScrollController();
   List<FeedPost> _posts = [];
   bool _loading = true;
@@ -49,9 +55,27 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   List<MyDayStory> _stories = [];
   List<FollowedUser> _following = [];
   int _followingRequest = 0;
+
+  /// Bumped by every feed load, so an older answer (e.g. "For you" that was
+  /// still loading when the Following tab was tapped) cannot replace the
+  /// newer one.
+  int _feedRequest = 0;
   StreamSubscription<FollowChange>? _followSubscription;
 
   CommunityRepository get _repo => ref.read(communityRepositoryProvider);
+  SeenPosts get _seen => ref.read(seenPostsProvider);
+
+  /// Unseen posts first (newest first), then seen ones shuffled.
+  List<FeedPost> _ordered(List<FeedPost> list) => orderFeed(
+    list,
+    idOf: (p) => p.id,
+    isSeen: _seen.contains,
+  );
+
+  /// The oldest post loaded: "Load more" continues from it (the list is no
+  /// longer in date order, so the last card is not always the oldest).
+  DateTime get _oldestLoaded =>
+      _posts.map((p) => p.createdAt).reduce((a, b) => a.isBefore(b) ? a : b);
 
   @override
   void initState() {
@@ -60,8 +84,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     _load();
     _loadStories();
     _loadFollowing();
+    // Followed or unfollowed anywhere (a profile, a list, suggestions):
+    // My Day's people change, and so do the posts on the Following tab.
+    // Explore stays alive behind the other tabs, so without this the
+    // Following tab kept showing its old (empty) answer.
     _followSubscription = _repo.followChanges.listen((_) {
       _loadFollowing();
+      if (_followingOnly && mounted) unawaited(_load());
     });
   }
 
@@ -80,21 +109,27 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
   }
 
   Future<void> _load() async {
+    final request = ++_feedRequest;
+    final followingOnly = _followingOnly;
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
-      final list = await _repo.fetchFeed(followingOnly: _followingOnly);
-      if (!mounted) return;
+      final results = await Future.wait([
+        _repo.fetchFeed(followingOnly: followingOnly, limit: _firstPageSize),
+        _seen.ready(),
+      ]);
+      final list = results.first as List<FeedPost>;
+      if (!mounted || request != _feedRequest) return;
       setState(() {
-        _posts = list;
-        _hasMore = list.length >= _pageSize;
+        _posts = _ordered(list);
+        _hasMore = list.length >= _firstPageSize;
         _loading = false;
       });
     } catch (e) {
       logDebug('Feed error: $e');
-      if (!mounted) return;
+      if (!mounted || request != _feedRequest) return;
       setState(() {
         _loading = false;
         _failed = true;
@@ -104,15 +139,25 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _posts.isEmpty || _loading) return;
+    final request = _feedRequest;
     setState(() => _loadingMore = true);
     try {
       final list = await _repo.fetchFeed(
-        before: _posts.last.createdAt,
+        before: _oldestLoaded,
         followingOnly: _followingOnly,
+        limit: _pageSize,
       );
-      if (!mounted) return;
+      // The tab changed or the feed reloaded meanwhile: drop this page.
+      if (!mounted || request != _feedRequest) return;
+      final loaded = {for (final p in _posts) p.id};
       setState(() {
-        _posts = [..._posts, ...list];
+        _posts = [
+          ..._posts,
+          ..._ordered([
+            for (final p in list)
+              if (!loaded.contains(p.id)) p,
+          ]),
+        ];
         _hasMore = list.length >= _pageSize;
       });
     } catch (e) {
@@ -128,9 +173,17 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     await Future.wait([_load(), _loadStories(), _loadFollowing()]);
   }
 
+  /// Tapping the tab that is already selected loads it again (like
+  /// pull-to-refresh), so a Following tab that is out of date can be
+  /// refreshed by tapping it.
   void _setFilter(bool followingOnly) {
-    if (_followingOnly == followingOnly) return;
-    setState(() => _followingOnly = followingOnly);
+    if (_followingOnly != followingOnly) {
+      setState(() {
+        _followingOnly = followingOnly;
+        _posts = [];
+        _hasMore = true;
+      });
+    }
     _load();
   }
 
@@ -435,8 +488,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
     );
   }
 
-  Widget _postCard(FeedPost post, String myId) => PostCard(
+  Widget _postCard(FeedPost post, String myId) => _SeenWhenVisible(
     key: ValueKey(post.id),
+    onSeen: () => _seen.mark(post.id),
+    child: _plainPostCard(post, myId),
+  );
+
+  Widget _plainPostCard(FeedPost post, String myId) => PostCard(
     post: post,
     isMine: post.author.id == myId,
     onLike: () => toggleLike(post),
@@ -452,9 +510,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
   /// Followed someone from the Following tab's suggestions: keep My Day in
   /// step and load their posts into the (until now empty) tab.
+  /// (The feed itself reloads from the followChanges listener.)
   void _onSuggestedFollow(SuggestedUser user) {
     _applyFollowChange(user);
-    if (user.following && _followingOnly) unawaited(_load());
   }
 }
 
@@ -518,4 +576,54 @@ class _FollowingEmpty extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Calls [onSeen] once when at least part of [child] has been on screen for
+/// about a second (two checks, half a second apart). It draws nothing of
+/// its own: the post card looks exactly the same.
+class _SeenWhenVisible extends StatefulWidget {
+  const _SeenWhenVisible({super.key, required this.onSeen, required this.child});
+
+  final VoidCallback onSeen;
+  final Widget child;
+
+  @override
+  State<_SeenWhenVisible> createState() => _SeenWhenVisibleState();
+}
+
+class _SeenWhenVisibleState extends State<_SeenWhenVisible> {
+  Timer? _timer;
+  int _visibleChecks = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _check());
+  }
+
+  void _check() {
+    if (!mounted) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = top + box.size.height;
+    final screen = MediaQuery.sizeOf(context).height;
+    // Built just below the screen (lists build a little ahead) is not seen.
+    final onScreen = bottom > 0 && top < screen;
+    _visibleChecks = onScreen ? _visibleChecks + 1 : 0;
+    if (_visibleChecks >= 2) {
+      _timer?.cancel();
+      widget.onSeen();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

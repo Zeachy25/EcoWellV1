@@ -79,7 +79,7 @@ class WeatherService {
           'precipitation,weather_code,wind_speed_10m,uv_index,is_day',
       'hourly':
           'temperature_2m,apparent_temperature,weather_code,'
-          'precipitation_probability,uv_index',
+          'precipitation_probability,uv_index,is_day',
       'daily':
           'weather_code,temperature_2m_max,temperature_2m_min,'
           'precipitation_probability_max,uv_index_max',
