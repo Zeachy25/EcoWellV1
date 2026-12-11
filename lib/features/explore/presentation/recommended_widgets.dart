@@ -81,6 +81,50 @@ class RecommendedReason extends StatelessWidget {
   }
 }
 
+/// The value a place is ranked by, big, with what it is and what it is
+/// based on: "↓2.8 avg stress drop · 15 visits".
+class RankingValue extends StatelessWidget {
+  const RankingValue({
+    super.key,
+    required this.place,
+    required this.ranking,
+    this.color,
+  });
+
+  final RecommendedPlace place;
+  final PlaceRanking ranking;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = color ?? context.eco.textSecondary;
+    final green = context.isDarkMode
+        ? const Color(0xFF3DD68C)
+        : AppColors.primaryGreen;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: place.valueText(ranking),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: ranking == PlaceRanking.rated ? _gold : green,
+            ),
+          ),
+          TextSpan(
+            text: '  ${place.unitText(ranking)} · '
+                '${place.basisText(ranking)}',
+            style: TextStyle(fontSize: 12, color: muted),
+          ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
 /// "EcoWell pick" on a recommended place's photo.
 class EcoWellPickBadge extends StatelessWidget {
   const EcoWellPickBadge({super.key, this.label = 'EcoWell pick'});
@@ -158,6 +202,8 @@ class RecommendedCard extends StatelessWidget {
     this.width = 200,
     this.photoHeight = 116,
     this.badge = true,
+    this.ranking,
+    this.rank,
   });
 
   final RecommendedPlace place;
@@ -166,6 +212,11 @@ class RecommendedCard extends StatelessWidget {
   final double width;
   final double photoHeight;
   final bool badge;
+
+  /// Ranked list this card is in: the badge says "#[rank] Most calming"
+  /// and the card shows that ranking's value instead of the summary line.
+  final PlaceRanking? ranking;
+  final int? rank;
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +237,13 @@ class RecommendedCard extends StatelessWidget {
           children: [
             PlacePhoto(space: s, height: photoHeight, width: width),
             if (badge)
-              const Positioned(left: 8, top: 8, child: EcoWellPickBadge()),
+              Positioned(
+                left: 8,
+                top: 8,
+                child: ranking != null && rank != null
+                    ? EcoWellPickBadge(label: '#$rank ${ranking!.label}')
+                    : const EcoWellPickBadge(),
+              ),
           ],
         ),
         Padding(
@@ -205,7 +262,14 @@ class RecommendedCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              RecommendedReason(place: place, color: mutedColor),
+              if (ranking != null)
+                RankingValue(
+                  place: place,
+                  ranking: ranking!,
+                  color: mutedColor,
+                )
+              else
+                RecommendedReason(place: place, color: mutedColor),
               if (meta.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(

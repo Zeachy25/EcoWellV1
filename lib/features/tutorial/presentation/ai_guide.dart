@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../../core/utils/responsive.dart';
 import '../../ai/presentation/ai_assets.dart';
@@ -92,7 +93,7 @@ class _GuideView extends StatefulWidget {
 }
 
 class _GuideViewState extends State<_GuideView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   int _index = 0;
 
   /// Where the current step's target is on screen. Measured after a frame
@@ -117,10 +118,35 @@ class _GuideViewState extends State<_GuideView>
       .where((s) => s.kind == GuideKind.stop || s.kind == GuideKind.ask)
       .length;
 
+  /// Measures the target again on every frame while the guide is open,
+  /// so the circle follows it when the page under the guide still moves:
+  /// a scroll or fling that was going on when the guide opened, a page
+  /// that is still sliding in, or photos and reviews loading above the
+  /// target and pushing it down. Measuring only once left the circle at
+  /// the old spot.
+  late final Ticker _tracker = createTicker((_) => _track());
+
   @override
   void initState() {
     super.initState();
     _measureAfterFrame();
+    _tracker.start();
+  }
+
+  void _track() {
+    if (!mounted || !_measured) return;
+    final rect = _targetRect();
+    if (_sameRect(rect, _target)) return;
+    setState(() => _target = rect);
+  }
+
+  /// Equal within half a pixel (no rebuilds for rounding noise).
+  static bool _sameRect(Rect? a, Rect? b) {
+    if (a == null || b == null) return a == b;
+    return (a.left - b.left).abs() < 0.5 &&
+        (a.top - b.top).abs() < 0.5 &&
+        (a.width - b.width).abs() < 0.5 &&
+        (a.height - b.height).abs() < 0.5;
   }
 
   /// Measures the target once the current frame is laid out.
@@ -146,6 +172,7 @@ class _GuideViewState extends State<_GuideView>
 
   @override
   void dispose() {
+    _tracker.dispose();
     _pulse.dispose();
     super.dispose();
   }
@@ -168,10 +195,21 @@ class _GuideViewState extends State<_GuideView>
   /// called after a frame, when reading another widget's size is allowed.
   Rect? _targetRect() {
     // The guide covers the whole screen, so screen coordinates match.
-    final box =
-        _step.target?.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    final object = _step.target?.currentContext?.findRenderObject();
+    if (object is! RenderBox || !object.attached || !object.hasSize) {
+      return null;
+    }
+    final rect = object.localToGlobal(Offset.zero) & object.size;
+    // Only small widgets that are actually on screen get a highlight. A
+    // hidden widget (zero size), one off screen, or a key that ended up on
+    // a full-screen layer would put the card outside the screen, where it
+    // cannot be tapped and the tour seems frozen.
+    final screen = Offset.zero & MediaQuery.sizeOf(context);
+    if (rect.isEmpty || !screen.overlaps(rect)) return null;
+    if (rect.width * rect.height > screen.width * screen.height * 0.25) {
+      return null;
+    }
+    return rect;
   }
 
   /// The highlight around [target]: a circle for round-ish widgets (tabs,
@@ -249,10 +287,15 @@ class _GuideViewState extends State<_GuideView>
     if (hole == null) {
       top = screen.height * 0.3;
     } else if (hole.center.dy > screen.height / 2) {
-      bottom = screen.height - hole.top + gap;
+      // Never above the status bar area.
+      bottom = math.min(
+        screen.height - hole.top + gap,
+        screen.height * 0.7,
+      );
       arrow = _Arrow.down;
     } else {
-      top = hole.bottom + gap + 30; // room for the mascot peeking out
+      // Room for the mascot peeking out, and never below the screen.
+      top = math.min(hole.bottom + gap + 30, screen.height * 0.6);
       arrow = _Arrow.up;
     }
     final arrowX = hole == null

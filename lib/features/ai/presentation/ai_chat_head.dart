@@ -23,9 +23,14 @@ import 'ai_assets.dart';
 /// out beside the bubble for a few seconds (text only), then hides by
 /// itself; a red count stays on the bubble until the chat is opened.
 class AiChatHead extends ConsumerStatefulWidget {
-  const AiChatHead({super.key, required this.area});
+  const AiChatHead({super.key, required this.area, this.bubbleKey});
 
   final Size area;
+
+  /// Put on the bubble itself, so the app tour can highlight exactly the
+  /// bubble. (A key on this widget would measure the whole screen, because
+  /// it fills the frame to let the bubble move anywhere.)
+  final GlobalKey? bubbleKey;
 
   @override
   ConsumerState<AiChatHead> createState() => _AiChatHeadState();
@@ -336,6 +341,7 @@ class _AiChatHeadState extends ConsumerState<AiChatHead>
                 scale: _dragging ? 1.08 : 1,
                 duration: const Duration(milliseconds: 120),
                 child: SizedBox(
+                  key: widget.bubbleKey,
                   width: _bubbleSize,
                   height: _bubbleSize,
                   child: Stack(

@@ -14,6 +14,7 @@ import '../../../shared/widgets/glass.dart';
 import '../../home/domain/home_glass_data.dart';
 import '../../map/data/map_providers.dart';
 import '../../map/domain/green_space.dart';
+import '../data/visit_habits_provider.dart';
 import '../data/weather_providers.dart';
 import '../domain/weather_advice.dart';
 import '../domain/weather_models.dart';
@@ -28,6 +29,7 @@ class WeatherForecastScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final forecast = ref.watch(weatherForecastProvider);
+    final habits = ref.watch(visitHabitsProvider).value;
     final spaces = ref.watch(greenSpacesProvider);
     final position = ref.watch(weatherPositionProvider);
     final list = spaces.value;
@@ -123,9 +125,10 @@ class WeatherForecastScreen extends ConsumerWidget {
                         padding: const EdgeInsets.fromLTRB(22, 30, 22, 0),
                         child: _Now(
                           data: data.current,
-                          bestTime: bestTimeOutside(
+                          bestTime: bestTimeLine(
                             data.hourly,
                             DateTime.now(),
+                            habits,
                           ),
                         ),
                       ),

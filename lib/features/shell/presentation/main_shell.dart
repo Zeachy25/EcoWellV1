@@ -49,6 +49,7 @@ import '../../visit/data/visit_repository.dart';
 import '../../visit/data/visit_sync_service.dart';
 import '../../visit/data/visit_times_store.dart';
 import '../../visit/presentation/arrival_dialog.dart';
+import '../../weather/data/visit_habits_provider.dart';
 import '../../weather/data/weather_providers.dart';
 
 /// The selected main tab: 0 Home, 1 Explore, 2 Map, 3 Dashboard. Other
@@ -364,13 +365,6 @@ class _MainShellState extends ConsumerState<MainShell>
           ),
           GuideStep(
             kind: GuideKind.stop,
-            target: _mapKey,
-            text:
-                'This is the **Map**. It shows green spaces near you and how '
-                'quiet each one is.',
-          ),
-          GuideStep(
-            kind: GuideKind.stop,
             target: _exploreKey,
             text:
                 '**Explore** is where people share their visits, runs and '
@@ -382,6 +376,13 @@ class _MainShellState extends ConsumerState<MainShell>
             text:
                 'Feeling stressed right now? Tap **+** to check your stress, '
                 'breathe, ground yourself or start a Quick Run.',
+          ),
+          GuideStep(
+            kind: GuideKind.stop,
+            target: _mapKey,
+            text:
+                'The **Map** shows green spaces near you and how '
+                'quiet each one is.',
           ),
           GuideStep(
             kind: GuideKind.stop,
@@ -424,12 +425,15 @@ class _MainShellState extends ConsumerState<MainShell>
   Future<void> _maybeShowMapTip() async {
     if (_guideOpen) return;
     if (await TutorialStorage.isDone(TutorialStorage.mapTip)) return;
-    await TutorialStorage.markDone(TutorialStorage.mapTip);
     // Give the map a moment to appear first.
     await Future<void>.delayed(const Duration(milliseconds: 600));
+    // Left the Map tab (or the tour opened) meanwhile: the tip waits for
+    // the next visit instead of being marked seen without showing.
     if (!mounted || _index != 2 || _guideOpen) return;
     _guideOpen = true;
     try {
+      await TutorialStorage.markDone(TutorialStorage.mapTip);
+      if (!mounted) return;
       await AiGuide.tip(
         context,
         text:
@@ -648,6 +652,7 @@ class _MainShellState extends ConsumerState<MainShell>
     if ((!syncedVisits && !syncedRuns && !syncedReviews) || !mounted) return;
     ref.invalidate(profileProvider); // streak may have changed
     ref.invalidate(dashboardProvider);
+    ref.invalidate(visitHabitsProvider); // best time outside
     ref.invalidate(activeVisitProvider);
     ref.invalidate(greenSpacesProvider); // review stars and counts too
     ref.invalidate(runHistoryProvider);
@@ -876,11 +881,12 @@ class _MainShellState extends ConsumerState<MainShell>
                   ),
                 ],
               ),
-              KeyedSubtree(
-                key: _aiKey,
-                child: AiChatHead(
-                  area: Size(constraints.maxWidth, constraints.maxHeight),
-                ),
+              // The key goes on the bubble itself: AiChatHead fills the
+              // whole frame, so a key around it measured the full screen and
+              // pushed the tour's first card off the bottom of the screen.
+              AiChatHead(
+                area: Size(constraints.maxWidth, constraints.maxHeight),
+                bubbleKey: _aiKey,
               ),
             ],
           );

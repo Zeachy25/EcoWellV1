@@ -443,8 +443,13 @@ class _GlassGreeting extends ConsumerWidget {
         : name.trim().split(RegExp(r'\s+')).first;
     final hours = ref.watch(weatherForecastProvider).value?.hourly;
     final current = ref.watch(weatherProvider).value;
+    // The user's own visit times and stress results pick among the hours
+    // the weather allows (weather alone until they have enough visits).
+    final habits = ref.watch(visitHabitsProvider).value;
     final line =
-        (hours == null ? null : bestTimeOutside(hours, DateTime.now())) ??
+        (hours == null
+            ? null
+            : bestTimeLine(hours, DateTime.now(), habits)) ??
         (current == null ? null : shortWeatherTip(current));
     final canSpeak = first.isNotEmpty && onSpeak != null;
     final shadows = context.glass.isDark ? null : _photoTextShadow;

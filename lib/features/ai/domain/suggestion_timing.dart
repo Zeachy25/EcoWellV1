@@ -107,7 +107,11 @@ String? _weatherAt(DateTime at, List<WeatherHour> forecast, WeatherData? now) {
     }
   }
   if (now == null) return null;
-  final good = !now.isWet && now.tempC < 33 && now.uvIndex < 8 && now.isDay;
+  // Same limits as the forecast check (isGoodOutdoorHour).
+  final good = !now.isWet &&
+      now.feelsLikeC < kHotFeelsLikeC &&
+      now.uvIndex < kHighUvIndex &&
+      now.isDay;
   if (!good) return null;
   return '${now.tempC.round()}°C, ${now.description.toLowerCase()}';
 }

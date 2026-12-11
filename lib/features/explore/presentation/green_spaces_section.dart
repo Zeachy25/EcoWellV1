@@ -12,12 +12,12 @@ import '../domain/recommended_place.dart';
 import 'recommended_widgets.dart';
 import 'trending_places_section.dart' show trendingSubtitle;
 
-/// The two place lists on Explore, like Google Maps: "Top rated" (best
-/// Good place score) and "Trending" (most visited lately). Busy and good
-/// are kept apart on purpose.
+/// The two place lists on Explore, like Google Maps: "Top rated" (highest
+/// star rating from visitors) and "Trending" (most visited lately). Busy
+/// and good are kept apart on purpose.
 enum PlaceList {
   top('Top rated', Icons.emoji_events_outlined,
-      'Loved by visitors: they felt calmer and rated these highly.'),
+      'Highest star ratings from visitors.'),
   trending('Trending', Icons.local_fire_department_outlined,
       'Most visited lately. Busy does not always mean calm.');
 
@@ -73,7 +73,7 @@ class _GreenSpacesSectionState extends ConsumerState<GreenSpacesSection> {
     final Widget row;
     switch (_list) {
       case PlaceList.top:
-        final places = topRated(all);
+        final places = rankPlaces(all, PlaceRanking.rated);
         row = async.isLoading && all.isEmpty
             ? const _Loading()
             : places.isEmpty
@@ -88,6 +88,8 @@ class _GreenSpacesSectionState extends ConsumerState<GreenSpacesSection> {
                   width: 168,
                   photoHeight: 104,
                   badge: i < 3,
+                  ranking: PlaceRanking.rated,
+                  rank: i + 1,
                 ),
               );
       case PlaceList.trending:
@@ -127,7 +129,12 @@ class _GreenSpacesSectionState extends ConsumerState<GreenSpacesSection> {
                   ),
                 ),
                 TextButton(
-                  onPressed: () => context.push<void>('/recommended'),
+                  onPressed: () => context.push<void>(
+                    '/recommended',
+                    extra: _list == PlaceList.top
+                        ? PlaceRanking.rated
+                        : PlaceRanking.visited,
+                  ),
                   child: const Text('See all'),
                 ),
               ],

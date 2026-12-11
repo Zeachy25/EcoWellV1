@@ -62,9 +62,13 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
   /// The first place a user opens: EcoWell AI points at Check in.
   Future<void> _maybeShowTip() async {
     if (await TutorialStorage.isDone(TutorialStorage.placeTip)) return;
-    await TutorialStorage.markDone(TutorialStorage.placeTip);
     // Let the sheet or page finish opening, then bring the button into view.
     await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (!mounted) return;
+    // The user may already be scrolling or flinging the page: wait until
+    // it stops, or ensureVisible below is cut short and the button ends up
+    // somewhere else than where the tip first measured it.
+    await _waitForScrollToStop();
     final target = _checkInKey.currentContext;
     if (!mounted || target == null || !target.mounted) return;
     await Scrollable.ensureVisible(
@@ -72,6 +76,12 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
       alignment: 0.7,
       duration: const Duration(milliseconds: 300),
     );
+    if (!mounted) return;
+    // A drag during ensureVisible: wait for that to settle too.
+    await _waitForScrollToStop();
+    if (!mounted) return;
+    // Seen only once it really shows (not when the page closed first).
+    await TutorialStorage.markDone(TutorialStorage.placeTip);
     if (!mounted) return;
     await AiGuide.tip(
       context,
@@ -81,6 +91,21 @@ class _LocationDetailsViewState extends ConsumerState<LocationDetailsView> {
           "this place, your visit starts. If not, I'll give you directions "
           'first.',
     );
+  }
+
+  /// Waits (at most 3 seconds) until the list holding Check in is not
+  /// scrolling.
+  Future<void> _waitForScrollToStop() async {
+    final target = _checkInKey.currentContext;
+    if (target == null || !target.mounted) return;
+    final position = Scrollable.maybeOf(target)?.position;
+    if (position == null) return;
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (mounted &&
+        position.isScrollingNotifier.value &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 
   Future<void> _loadSocial() async {

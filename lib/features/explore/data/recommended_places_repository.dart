@@ -5,8 +5,8 @@ import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/recommended_place.dart';
 
-/// Loads the Good place score of every green space
-/// (supabase/recommended_places.sql). Kept on the phone so Home, Explore
+/// Loads the visit and rating totals of every green space
+/// (supabase/recommended_rankings.sql). Kept on the phone so Home, Explore
 /// and "See all" still show recommendations offline.
 class RecommendedPlacesRepository {
   RecommendedPlacesRepository(this._client, this._cache);
@@ -14,9 +14,9 @@ class RecommendedPlacesRepository {
   final SupabaseClient _client;
   final JsonCache _cache;
 
-  /// Best first; places without enough visits and reviews come last
-  /// ([RecommendedPlace.enough] false). Empty when the SQL has not been run
-  /// yet and nothing is saved.
+  /// Every green space with its totals (by name); the app ranks them with
+  /// [rankPlaces]. Empty when the SQL has not been run yet and nothing is
+  /// saved.
   Future<List<RecommendedPlace>> fetch() async {
     try {
       final res = await _client

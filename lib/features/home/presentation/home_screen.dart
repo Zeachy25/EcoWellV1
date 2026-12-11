@@ -40,6 +40,7 @@ import '../../visit/data/recent_visits.dart';
 import '../../visit/data/visit_providers.dart';
 import '../../visit/domain/visit_models.dart';
 import '../../visit/presentation/streak_popup.dart'; // adjust if it lives elsewhere
+import '../../weather/data/visit_habits_provider.dart';
 import '../../weather/data/weather_providers.dart';
 import '../../weather/domain/weather_advice.dart';
 import '../data/greeting_welcome_storage.dart';
@@ -93,6 +94,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   DateTime? _pausedAt;
   Timer? _ticker;
+
+  /// When the weather and forecast were last asked for. Home stays open
+  /// behind the other tabs and in the background for hours, so without this
+  /// it kept showing the reading from when the app was opened (only a
+  /// pull-to-refresh updated it), and "Best time outside" used an old
+  /// forecast.
+  DateTime _weatherAt = DateTime.now();
   String _latestName = '';
   DateTime? _latestCreatedAt;
 
@@ -132,12 +140,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Re-check the 24-hour window every minute so the countdown stays right
     // and a streak that runs out while the app is open is noticed.
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _refreshWeatherIfOld();
+      setState(() {});
     });
     homeSearchQuery.addListener(_onSearchChanged);
     _query = homeSearchQuery.value;
     _debouncedQuery = _query.trim();
     _scrollController = ScrollController();
+  }
+
+  /// Asks for fresh weather as soon as Open-Meteo has a new reading.
+  ///
+  /// Open-Meteo cannot notify the app (no push), and its current weather
+  /// comes from 15-minute data: a new value at :00, :15, :30 and :45. So
+  /// the app asks again once per quarter hour, 2 minutes after it starts
+  /// (time for the new value to be published). Checked on the minute tick
+  /// and when the app comes back from the background; the old value stays
+  /// on screen until the new one arrives.
+  void _refreshWeatherIfOld() {
+    final now = DateTime.now();
+    final slotStart = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute - now.minute % 15,
+    ).add(const Duration(minutes: 2));
+    // Already asked during this quarter hour (after its data came out).
+    if (now.isBefore(slotStart) || !_weatherAt.isBefore(slotStart)) return;
+    _weatherAt = now;
+    ref.invalidate(weatherProvider);
+    ref.invalidate(weatherForecastProvider);
   }
 
   @override
@@ -164,6 +198,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _pausedAt = null;
       ref.invalidate(profileProvider);
       ref.invalidate(dashboardProvider);
+      _refreshWeatherIfOld();
       if (mounted) setState(() {});
       if (_kAutoGreeting &&
           left != null &&
@@ -586,6 +621,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     Future<void> refresh() async {
       retry();
       ref.invalidate(dashboardProvider);
+      _weatherAt = DateTime.now();
       ref.invalidate(weatherProvider);
       ref.invalidate(weatherForecastProvider);
       ref.invalidate(recommendedPlacesProvider);
@@ -685,7 +721,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             );
           },
         ),
-        // Good places to de-stress (Good place score), not just busy ones.
+        // Places ranked by what visitors give after a visit (chips).
         _RecommendedSection(position: position),
         StressReminderCard(
           ready: dashData != null,

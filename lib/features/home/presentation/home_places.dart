@@ -614,20 +614,31 @@ class _CardAction extends StatelessWidget {
 }
 
 
-/// "Recommended for you": a row of photo cards for the best places to
-/// de-stress (Good place score: how visitors felt, ratings, quiet). Hidden
-/// until at least one place has enough visits and reviews.
-class _RecommendedSection extends ConsumerWidget {
+/// "Recommended for you": a row of photo cards, ranked by ONE thing
+/// visitors give after a visit (chips: Most calming, Quietest, Top rated,
+/// Most visited). No combined score. Hidden until some place has enough
+/// visits or ratings for any ranking.
+class _RecommendedSection extends ConsumerStatefulWidget {
   const _RecommendedSection({required this.position});
 
   final Position? position;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final places = topRated(
-      ref.watch(recommendedPlacesProvider).value ?? const [],
-    ).take(8).toList();
-    if (places.isEmpty) return const SizedBox.shrink();
+  ConsumerState<_RecommendedSection> createState() =>
+      _RecommendedSectionState();
+}
+
+class _RecommendedSectionState extends ConsumerState<_RecommendedSection> {
+  PlaceRanking _ranking = PlaceRanking.calming;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = ref.watch(recommendedPlacesProvider).value ?? const [];
+    final anyRanked = PlaceRanking.values.any(
+      (r) => all.any((p) => p.rankable(r)),
+    );
+    if (!anyRanked) return const SizedBox.shrink();
+    final places = rankPlaces(all, _ranking).take(8).toList();
     final g = context.glass;
     final pad = Responsive.size(context, 16);
     return Padding(
@@ -640,37 +651,117 @@ class _RecommendedSection extends ConsumerWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
+                Expanded(
                   child: _GlassHeading(
                     'Recommended for you',
-                    subtitle:
-                        'Places where visitors felt calmer and rated highly',
+                    subtitle: _ranking.subtitle,
                   ),
                 ),
                 TextButton(
-                  onPressed: () => context.push<void>('/recommended'),
+                  onPressed: () => context.push<void>(
+                    '/recommended',
+                    extra: _ranking,
+                  ),
                   style: TextButton.styleFrom(foregroundColor: g.accent),
                   child: const Text('See all'),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 212,
+            height: 40,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.symmetric(horizontal: pad),
-              itemCount: places.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, i) => RecommendedCard(
-                place: places[i],
-                glass: true,
-                distanceMeters: distanceTo(places[i].space, position),
+              itemCount: PlaceRanking.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) {
+                final r = PlaceRanking.values[i];
+                return _RankingChip(
+                  label: r.label,
+                  selected: r == _ranking,
+                  onTap: () => setState(() => _ranking = r),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (places.isEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: pad, vertical: 8),
+              child: Text(
+                'No place has $kMinRankingCount or more '
+                '${_ranking == PlaceRanking.quiet || _ranking == PlaceRanking.rated ? 'ratings' : 'visits'} '
+                'for this yet.',
+                style: TextStyle(fontSize: 13, color: g.textSecondary),
+              ),
+            )
+          else
+            SizedBox(
+              height: 212,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                itemCount: places.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, i) => RecommendedCard(
+                  place: places[i],
+                  glass: true,
+                  ranking: _ranking,
+                  rank: i + 1,
+                  badge: i < 3,
+                  distanceMeters: distanceTo(places[i].space, widget.position),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One ranking choice on Home (frosted; filled when selected).
+class _RankingChip extends StatelessWidget {
+  const _RankingChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = context.glass;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? g.accent : g.chipFill,
+        shape: StadiumBorder(
+          side: BorderSide(color: selected ? g.accent : g.border),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? g.onAccent : g.text,
+                ),
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

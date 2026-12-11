@@ -24,6 +24,7 @@ import '../../reminders/data/reminder_scheduler.dart';
 import '../../reviews/data/review_repository.dart';
 import '../../reviews/domain/place_review.dart';
 import '../../reviews/presentation/place_review_form.dart';
+import '../../weather/data/visit_habits_provider.dart';
 import '../../weather/data/weather_providers.dart';
 import '../data/offline_visit_store.dart';
 import '../data/recent_visits.dart';
@@ -362,6 +363,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       }
       container.invalidate(profileProvider); // refresh the streak on Home
       container.invalidate(dashboardProvider);
+      container.invalidate(visitHabitsProvider); // best time outside
       geofence.onVisitClosed();
       // Still standing in the place: arriving "again" (GPS drift at the
       // edge) must not open a new visit right away.

@@ -10,18 +10,24 @@ import '../data/recommended_places_repository.dart';
 import '../domain/recommended_place.dart';
 import 'recommended_widgets.dart';
 
-/// "See all": every recommended green space, ranked by the Good place score
-/// (how visitors felt, ratings, quiet), with filters. Places without enough
-/// visits and reviews are listed apart at the bottom.
+/// "See all": green spaces ranked by ONE thing visitors give after a visit
+/// ([PlaceRanking]: Most calming, Quietest, Top rated, Most visited). No
+/// weights and no combined score. Places without enough visits or ratings
+/// for the chosen ranking are listed apart at the bottom.
 class RecommendedScreen extends ConsumerStatefulWidget {
-  const RecommendedScreen({super.key});
+  const RecommendedScreen({
+    super.key,
+    this.initialRanking = PlaceRanking.calming,
+  });
+
+  final PlaceRanking initialRanking;
 
   @override
   ConsumerState<RecommendedScreen> createState() => _RecommendedScreenState();
 }
 
 class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
-  RecommendedFilter _filter = RecommendedFilter.all;
+  late PlaceRanking _ranking = widget.initialRanking;
 
   @override
   Widget build(BuildContext context) {
@@ -30,18 +36,11 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
     final position = ref.watch(userPositionProvider).value;
     final all = async.value ?? const <RecommendedPlace>[];
     double? meters(RecommendedPlace p) => distanceTo(p.space, position);
-    final ranked = topRated(all);
-    final shown = filterRecommended(
-      ranked,
-      _filter,
-      distanceKm: position == null
-          ? null
-          : (p) => (meters(p) ?? double.infinity) / 1000,
-    );
+    final shown = rankPlaces(all, _ranking);
     final notEnough = [
       for (final p in all)
-        if (!p.enough) p,
-    ];
+        if (!p.rankable(_ranking)) p,
+    ]..sort((a, b) => b.countFor(_ranking).compareTo(a.countFor(_ranking)));
 
     return Scaffold(
       backgroundColor: eco.background,
@@ -60,8 +59,24 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final r in PlaceRanking.values)
+                    ChoiceChip(
+                      label: Text(r.label),
+                      selected: r == _ranking,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _ranking = r),
+                    ),
+                ],
+              ),
+            ),
             Container(
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: eco.mintLight,
@@ -69,38 +84,19 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
               ),
               child: Text.rich(
                 TextSpan(
-                  style: TextStyle(fontSize: 13, color: eco.textPrimary),
-                  children: const [
-                    TextSpan(text: 'Ranked by '),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: eco.textPrimary,
+                  ),
+                  children: [
                     TextSpan(
-                      text: 'how visitors felt',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      text: '${_ranking.label}: ',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                    TextSpan(
-                      text: ', ratings and quiet, not by how busy a place is.',
-                    ),
+                    TextSpan(text: _ranking.explanation),
                   ],
                 ),
-              ),
-            ),
-            SizedBox(
-              height: 56,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                children: [
-                  for (final f in RecommendedFilter.values)
-                    if (f != RecommendedFilter.nearMe || position != null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(f.label),
-                          selected: f == _filter,
-                          showCheckmark: false,
-                          onSelected: (_) => setState(() => _filter = f),
-                        ),
-                      ),
-                ],
               ),
             ),
             if (async.isLoading && all.isEmpty)
@@ -112,10 +108,10 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 32, 24, 8),
                 child: Text(
-                  ranked.isEmpty
-                      ? 'No recommendations yet. Places are recommended once '
-                            'visitors have checked in and reviewed them.'
-                      : 'No places match this filter yet.',
+                  'No place has $kMinRankingCount or more '
+                  '${_ranking == PlaceRanking.quiet || _ranking == PlaceRanking.rated ? 'ratings' : 'visits'} '
+                  'for this yet. Visit and rate places to help others '
+                  'find good ones.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: eco.textSecondary),
                 ),
@@ -125,13 +121,14 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
                 _RankedCard(
                   rank: i + 1,
                   place: shown[i],
+                  ranking: _ranking,
                   distanceMeters: meters(shown[i]),
                 ),
-            if (notEnough.isNotEmpty && _filter == RecommendedFilter.all) ...[
+            if (notEnough.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 22, 16, 4),
                 child: Text(
-                  'NOT ENOUGH RATINGS YET',
+                  'NOT ENOUGH DATA YET',
                   style: TextStyle(
                     fontSize: 12,
                     letterSpacing: 1,
@@ -140,7 +137,8 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
                   ),
                 ),
               ),
-              for (final p in notEnough) _NewPlaceRow(place: p),
+              for (final p in notEnough)
+                _NewPlaceRow(place: p, ranking: _ranking),
             ],
           ],
         ),
@@ -152,26 +150,44 @@ class _RecommendedScreenState extends ConsumerState<RecommendedScreen> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => const Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 28),
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'How places are ranked',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
-            SizedBox(height: 10),
-            Text(
-              'Each green space gets a score from 0 to 100:\n'
-              '• 40% how much visitors\' stress went down\n'
-              '• 25% star rating\n'
-              '• 20% how quiet it is\n'
-              '• 15% good things reviews mention (shade, clean, benches...)\n\n'
-              'How busy a place is does not raise its score. A place needs '
-              'at least 3 visits and reviews before it is recommended, so '
-              'one review cannot put it on top.',
+            const SizedBox(height: 10),
+            const Text(
+              'Pick one ranking. Each one uses a single thing visitors '
+              'give after a visit, highest first:',
+              style: TextStyle(fontSize: 14, height: 1.45),
+            ),
+            const SizedBox(height: 8),
+            for (final r in PlaceRanking.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text.rich(
+                  TextSpan(
+                    style: const TextStyle(fontSize: 14, height: 1.45),
+                    children: [
+                      TextSpan(
+                        text: '• ${r.label}: ',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      TextSpan(text: r.explanation),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 4),
+            const Text(
+              'A place is only ranked once at least $kMinRankingCount visits '
+              'or ratings are behind the number, so one visitor cannot put '
+              'it on top.',
               style: TextStyle(fontSize: 14, height: 1.45),
             ),
           ],
@@ -185,11 +201,13 @@ class _RankedCard extends StatelessWidget {
   const _RankedCard({
     required this.rank,
     required this.place,
+    required this.ranking,
     required this.distanceMeters,
   });
 
   final int rank;
   final RecommendedPlace place;
+  final PlaceRanking ranking;
   final double? distanceMeters;
 
   @override
@@ -263,29 +281,10 @@ class _RankedCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryGreen,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '${place.score} · ${place.scoreLabel}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 5),
-                      RecommendedReason(place: place),
+                      const SizedBox(height: 4),
+                      RankingValue(place: place, ranking: ranking),
                       if (place.topTags.isNotEmpty) ...[
                         const SizedBox(height: 7),
                         Wrap(
@@ -336,16 +335,21 @@ class _RankedCard extends StatelessWidget {
   }
 }
 
-/// A place without enough visits and reviews yet.
+/// A place without enough visits or ratings for the chosen ranking yet.
 class _NewPlaceRow extends StatelessWidget {
-  const _NewPlaceRow({required this.place});
+  const _NewPlaceRow({required this.place, required this.ranking});
 
   final RecommendedPlace place;
+  final PlaceRanking ranking;
 
   @override
   Widget build(BuildContext context) {
     final eco = context.eco;
-    final n = place.visitCount + place.reviewCount;
+    final n = place.countFor(ranking);
+    final word = switch (ranking) {
+      PlaceRanking.quiet || PlaceRanking.rated => n == 1 ? 'rating' : 'ratings',
+      _ => n == 1 ? 'visit' : 'visits',
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Material(
@@ -362,8 +366,11 @@ class _NewPlaceRow extends StatelessWidget {
           ),
           trailing: Text(
             n == 0
-                ? 'Be the first to rate it'
-                : '$n ${n == 1 ? 'rating' : 'ratings'} so far',
+                ? (ranking == PlaceRanking.quiet ||
+                          ranking == PlaceRanking.rated
+                      ? 'Be the first to rate it'
+                      : 'No visits yet')
+                : '$n $word so far',
             style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
           ),
         ),

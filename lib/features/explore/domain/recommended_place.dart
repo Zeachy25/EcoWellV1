@@ -1,17 +1,13 @@
 import '../../map/domain/green_space.dart';
 
-/// A green space with its Good place score (supabase/recommended_places.sql).
-///
-/// The score (0-100) says how good the place is for de-stressing: how much
-/// visitors' stress went down, star rating, quiet and good review tags. The
-/// number of visits never raises it; it only decides whether there is
-/// [enough] data to recommend the place.
+/// A green space with the plain totals it is ranked by
+/// (supabase/recommended_rankings.sql). There is no combined score: places
+/// are ranked by one [PlaceRanking] at a time.
 class RecommendedPlace {
   const RecommendedPlace({
     required this.space,
-    required this.score,
-    required this.enough,
     this.visitCount = 0,
+    this.scoredVisits = 0,
     this.recentVisits = 0,
     this.avgReduction,
     this.ratingAvg,
@@ -22,13 +18,13 @@ class RecommendedPlace {
   });
 
   final GreenSpace space;
-  final int score;
 
-  /// Enough visits and reviews to trust the score.
-  final bool enough;
-
-  /// Completed visits in the last 180 days / in the last 30 days.
+  /// All completed visits / those in the last 30 days.
   final int visitCount;
+
+  /// Of [visitCount], the visits with both stress checks (behind
+  /// [avgReduction]).
+  final int scoredVisits;
   final int recentVisits;
 
   /// Average Stress Reduction Score (before minus after; > 0 = calmer).
@@ -47,9 +43,12 @@ class RecommendedPlace {
     try {
       return RecommendedPlace(
         space: GreenSpace.fromJson(Map<String, dynamic>.from(place)),
-        score: (j['score'] as num?)?.round() ?? 0,
-        enough: j['enough'] == true,
         visitCount: (j['visit_count'] as num?)?.toInt() ?? 0,
+        // Older server function: no count of scored visits, use all visits.
+        scoredVisits:
+            (j['scored_visits'] as num?)?.toInt() ??
+            (j['visit_count'] as num?)?.toInt() ??
+            0,
         recentVisits: (j['recent_visits'] as num?)?.toInt() ?? 0,
         avgReduction: (j['avg_reduction'] as num?)?.toDouble(),
         ratingAvg: (j['rating_avg'] as num?)?.toDouble(),
@@ -65,14 +64,6 @@ class RecommendedPlace {
     }
   }
 
-  /// "Great" / "Very good" / "Good" / "Okay", shown next to the score.
-  String get scoreLabel => switch (score) {
-    >= 85 => 'Great',
-    >= 70 => 'Very good',
-    >= 55 => 'Good',
-    _ => 'Okay',
-  };
-
   /// "↓3.4" (calmer), "↑0.4" (less calm), "±0" or null without visits.
   String? get stressText {
     final r = avgReduction;
@@ -82,7 +73,6 @@ class RecommendedPlace {
     return '±0';
   }
 
-  bool get calm => (quietAvg ?? space.quietScoreAvg ?? 0) >= 4;
   bool hasTag(String tag) => topTags.contains(tag);
 }
 
@@ -96,49 +86,117 @@ const reviewTagLabels = {
   'benches': 'Benches',
 };
 
-/// "Top rated": places with enough data, best score first.
-List<RecommendedPlace> topRated(List<RecommendedPlace> all) =>
-    [for (final p in all) if (p.enough) p]
-      ..sort((a, b) => b.score.compareTo(a.score));
+/// The ways places can be ranked. Each uses ONE thing visitors give after
+/// a visit; there are no weights and no combined score.
+enum PlaceRanking {
+  calming(
+    'Most calming',
+    'Places where visitors\u2019 stress dropped the most',
+    'Average drop in stress (stress check before minus after) over all '
+        'completed visits.',
+  ),
+  quiet(
+    'Quietest',
+    'Places with the best Quiet Score from visitors',
+    'The Quiet Score visitors gave the place (average, 1 to 5).',
+  ),
+  rated(
+    'Top rated',
+    'Places with the highest star ratings',
+    'Average star rating in visitors\u2019 reviews (1 to 5).',
+  ),
+  visited(
+    'Most visited',
+    'Places people visit the most',
+    'All completed visits. Shows what is popular, '
+        'not what is best.',
+  );
 
-/// Filters on "See all".
-enum RecommendedFilter {
-  all('All'),
-  calm('Calm'),
-  shaded('Shaded'),
-  clean('Clean'),
-  nearMe('Near me');
+  const PlaceRanking(this.label, this.subtitle, this.explanation);
 
-  const RecommendedFilter(this.label);
   final String label;
+
+  /// One line under "Recommended for you".
+  final String subtitle;
+
+  /// What the number is, for "How places are ranked".
+  final String explanation;
 }
 
-/// Applies [filter]; "Near me" keeps the good places within [nearKm] and
-/// sorts them by distance ([distanceKm] returns null when unknown).
-List<RecommendedPlace> filterRecommended(
-  List<RecommendedPlace> ranked,
-  RecommendedFilter filter, {
-  double? Function(RecommendedPlace)? distanceKm,
-  double nearKm = 5,
-}) {
-  switch (filter) {
-    case RecommendedFilter.all:
-      return ranked;
-    case RecommendedFilter.calm:
-      return [for (final p in ranked) if (p.calm) p];
-    case RecommendedFilter.shaded:
-      return [for (final p in ranked) if (p.hasTag('shade')) p];
-    case RecommendedFilter.clean:
-      return [for (final p in ranked) if (p.hasTag('clean')) p];
-    case RecommendedFilter.nearMe:
-      if (distanceKm == null) return ranked;
-      final near = [
-        for (final p in ranked)
-          if ((distanceKm(p) ?? double.infinity) <= nearKm) p,
-      ];
-      near.sort(
-        (a, b) => (distanceKm(a) ?? 0).compareTo(distanceKm(b) ?? 0),
-      );
-      return near;
+/// A place is only ranked by a value with at least this many visits or
+/// ratings behind it, so one visitor cannot put a place on top.
+const kMinRankingCount = 3;
+
+extension PlaceRankingValues on RecommendedPlace {
+  /// The number [ranking] sorts by, or null when the place has none.
+  double? valueFor(PlaceRanking ranking) => switch (ranking) {
+    PlaceRanking.calming => avgReduction,
+    PlaceRanking.quiet => space.quietScoreAvg,
+    PlaceRanking.rated => ratingAvg,
+    PlaceRanking.visited => visitCount == 0 ? null : visitCount.toDouble(),
+  };
+
+  /// How many visits or ratings are behind [valueFor].
+  int countFor(PlaceRanking ranking) => switch (ranking) {
+    PlaceRanking.calming => scoredVisits,
+    PlaceRanking.quiet => space.quietRatingCount,
+    PlaceRanking.rated => ratingCount,
+    PlaceRanking.visited => visitCount,
+  };
+
+  /// Enough data to be ranked by [ranking].
+  bool rankable(PlaceRanking ranking) {
+    final value = valueFor(ranking);
+    if (value == null || countFor(ranking) < kMinRankingCount) return false;
+    // A place where stress went up on average is not "calming".
+    if (ranking == PlaceRanking.calming && value <= 0) return false;
+    return true;
   }
+
+  /// The value as shown: "↓2.8", "4.4", "★ 4.6", "42".
+  String valueText(PlaceRanking ranking) => switch (ranking) {
+    PlaceRanking.calming => stressText ?? '–',
+    PlaceRanking.quiet => space.quietScoreAvg?.toStringAsFixed(1) ?? '–',
+    PlaceRanking.rated => '★ ${ratingAvg?.toStringAsFixed(1) ?? '–'}',
+    PlaceRanking.visited => '$visitCount',
+  };
+
+  /// What the value is: "avg stress drop", "Quiet Score", ...
+  String unitText(PlaceRanking ranking) => switch (ranking) {
+    PlaceRanking.calming => 'avg stress drop',
+    PlaceRanking.quiet => 'Quiet Score',
+    PlaceRanking.rated => 'stars',
+    PlaceRanking.visited => visitCount == 1 ? 'visit' : 'visits',
+  };
+
+  /// What the value is based on: "15 visits", "12 ratings", ...
+  String basisText(PlaceRanking ranking) {
+    final n = countFor(ranking);
+    return switch (ranking) {
+      PlaceRanking.calming => '$n ${n == 1 ? 'visit' : 'visits'}',
+      PlaceRanking.quiet ||
+      PlaceRanking.rated => '$n ${n == 1 ? 'rating' : 'ratings'}',
+      PlaceRanking.visited => 'all time',
+    };
+  }
+}
+
+/// The places with enough data for [ranking], best first (ties: more
+/// visits or ratings behind the value, then by name).
+List<RecommendedPlace> rankPlaces(
+  List<RecommendedPlace> all,
+  PlaceRanking ranking,
+) {
+  final list = [
+    for (final p in all)
+      if (p.rankable(ranking)) p,
+  ];
+  list.sort((a, b) {
+    final byValue = b.valueFor(ranking)!.compareTo(a.valueFor(ranking)!);
+    if (byValue != 0) return byValue;
+    final byCount = b.countFor(ranking).compareTo(a.countFor(ranking));
+    if (byCount != 0) return byCount;
+    return a.space.name.toLowerCase().compareTo(b.space.name.toLowerCase());
+  });
+  return list;
 }
