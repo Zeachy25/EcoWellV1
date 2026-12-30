@@ -20,27 +20,32 @@ Future<void> showUserPlaceMap(BuildContext context, UserPlace place) {
   );
 }
 
+/// Walking directions to a place with a pin, in Google Maps.
+Future<void> openUserPlaceDirections(
+  BuildContext context,
+  double lat,
+  double lng,
+) async {
+  final uri = Uri.https('www.google.com', '/maps/dir/', {
+    'api': '1',
+    'destination': '$lat,$lng',
+    'travelmode': 'walking',
+  });
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+  } catch (e) {
+    logDebug('Could not open directions: $e');
+  }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Could not open directions.')),
+  );
+}
+
 class _UserPlaceMap extends StatelessWidget {
   const _UserPlaceMap({required this.place});
 
   final UserPlace place;
-
-  Future<void> _directions(BuildContext context) async {
-    final uri = Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '${place.lat},${place.lng}',
-      'travelmode': 'walking',
-    });
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (e) {
-      logDebug('Could not open directions: $e');
-    }
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not open directions.')),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +95,8 @@ class _UserPlaceMap extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: () => _directions(context),
+            onPressed: () =>
+                openUserPlaceDirections(context, place.lat, place.lng),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primaryGreen,
               minimumSize: const Size.fromHeight(48),

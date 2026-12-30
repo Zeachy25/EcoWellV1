@@ -170,7 +170,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
             text:
                 'this Terms of Use and Privacy Policy. I voluntarily agree '
                 'to the collection and processing of my personal data as '
-                'described, including my location during visits.',
+                'described, including my location during visits and the '
+                'location of photos I post.',
             tag: 'Required',
             value: _required,
             onChanged: (v) => setState(() => _required = v),

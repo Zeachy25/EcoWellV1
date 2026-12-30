@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -55,6 +57,20 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   LatLng? _lastFollowed;
   bool _centeredOnce = false;
 
+  /// The camera follows the runner until they drag or zoom the map, like
+  /// Google Maps; the recenter button turns following back on.
+  bool _following = true;
+  Offset? _pointerDownAt;
+  int _pointers = 0;
+
+  /// The blue dot as a map marker (so it stays on its spot when the map is
+  /// dragged), with and without the direction cone.
+  BitmapDescriptor? _dotIcon;
+  BitmapDescriptor? _coneIcon;
+  StreamSubscription<CompassEvent>? _compassSub;
+  double? _heading;
+  DateTime? _headingAt;
+
   RunActivityType _type = RunActivityType.walk;
 
   /// The run waiting on the Save Activity screen. The recorder is paused
@@ -81,13 +97,14 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   double? _gpsAccuracy;
 
   bool _recoveryChecked = false;
-  Completer<void>? _returnedFromSettings;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _compassSub = FlutterCompass.events?.listen(_onCompass);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadPuckIcons();
       _checkUnfinishedRun();
       _pollGps();
       _gpsTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollGps());
@@ -97,6 +114,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _compassSub?.cancel();
     _gpsTimer?.cancel();
     _map?.dispose();
     super.dispose();
@@ -105,11 +123,6 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    final completer = _returnedFromSettings;
-    if (completer != null && !completer.isCompleted) {
-      // Give the system a beat to settle the permission change.
-      Timer(const Duration(seconds: 1), completer.complete);
-    }
     // Location may have been switched on in the meantime.
     _pollGps();
   }
@@ -210,6 +223,81 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
 
   // ---- start / pause / finish -------------------------------------------------
 
+  // ---- The blue dot -------------------------------------------------------
+
+  Future<void> _loadPuckIcons() async {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final icons = await Future.wait([_puckIcon(dpr, null), _puckIcon(dpr, 35)]);
+    if (!mounted) return;
+    setState(() {
+      _dotIcon = icons[0];
+      _coneIcon = icons[1];
+    });
+  }
+
+  /// Same look as the dot on the other maps; the dot is in the middle of
+  /// the image, so the marker's anchor (0.5, 0.5) puts it on the position.
+  static Future<BitmapDescriptor> _puckIcon(double dpr, double? halfDeg) async {
+    const r = puckConeRadius;
+    final size = (r * 2 * dpr).round();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(dpr);
+    paintUserPuck(canvas, const Offset(r, r), halfDeg: halfDeg);
+    final image = await recorder.endRecording().toImage(size, size);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return BitmapDescriptor.bytes(
+      bytes!.buffer.asUint8List(),
+      imagePixelRatio: dpr,
+    );
+  }
+
+  /// Turns the cone with the phone; small wobbles (under 5°) are ignored so
+  /// the map is not redrawn many times a second.
+  void _onCompass(CompassEvent e) {
+    final h = e.heading;
+    if (h == null || !h.isFinite || !mounted) return;
+    final now = DateTime.now();
+    final old = _heading;
+    _headingAt = now;
+    if (old != null) {
+      final diff = ((h - old + 540) % 360 - 180).abs();
+      if (diff < 5) return;
+    }
+    setState(() => _heading = (h + 360) % 360);
+  }
+
+  /// A compass reading from the last few seconds (else no cone).
+  bool get _headingFresh {
+    final at = _headingAt;
+    return _heading != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 3);
+  }
+
+  // ---- Following the runner -----------------------------------------------
+
+  void _onPointerDown(PointerDownEvent e) {
+    _pointers++;
+    _pointerDownAt = e.position;
+    if (_pointers > 1) _stopFollowing(); // pinch to zoom
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    final down = _pointerDownAt;
+    if (down != null && (e.position - down).distance > 10) _stopFollowing();
+  }
+
+  void _onPointerUp(PointerEvent e) {
+    _pointers = math.max(0, _pointers - 1);
+    if (_pointers == 0) _pointerDownAt = null;
+  }
+
+  /// The user moved the map: it stays where they put it until recenter.
+  void _stopFollowing() {
+    if (_following) setState(() => _following = false);
+  }
+
   Future<void> _start() async {
     if (_starting) return;
     setState(() => _starting = true);
@@ -226,11 +314,13 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
         );
         return;
       }
-      await _ensureBackgroundTracking();
       if (!mounted) return;
+      // No "Allow all the time" needed: the recorder's foreground
+      // notification keeps the GPS on with the screen off.
       final started = await ref.read(runRecorderProvider).start(_type);
       if (!mounted) return;
       if (started) {
+        setState(() => _following = true);
         await HapticFeedback.mediumImpact();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -242,73 +332,6 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     } finally {
       if (mounted) setState(() => _starting = false);
     }
-  }
-
-  /// Best effort: ask for "allow all the time" so the run keeps going with
-  /// the screen off. The recording starts either way - EcoWell's running
-  /// notification keeps tracking while the app is minimized even without it.
-  Future<void> _ensureBackgroundTracking() async {
-    if (await LocationService.hasBackgroundPermission()) return;
-    if (!mounted) return;
-
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.lock_outline),
-        title: const Text('Keep recording in your pocket?'),
-        content: const Text(
-          'Choose "Allow all the time" so Quick Run keeps tracking with '
-          'your screen off. Recording still works with just '
-          '"While using the app", just less reliably when closed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    if (proceed != true || !mounted) return;
-
-    // Android 10 answers with the system dialog; 11+ only accepts a trip
-    // through the app settings screen.
-    final permission = await Geolocator.requestPermission();
-    if (!mounted || permission == LocationPermission.always) return;
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return;
-    }
-
-    final openSettings = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('One more step'),
-        content: const Text(
-          'On the next screen, choose "Allow all the time" for EcoWell, '
-          'then come back to start your run.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Open settings'),
-          ),
-        ],
-      ),
-    );
-    if (openSettings != true || !mounted) return;
-
-    final returned = _returnedFromSettings = Completer<void>();
-    await Geolocator.openAppSettings();
-    await returned.future.timeout(const Duration(minutes: 2), onTimeout: () {});
   }
 
   void _pause() {
@@ -462,6 +485,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   }
 
   Future<void> _recenter() async {
+    setState(() => _following = true);
     final tracked = ref.read(runRecorderProvider).state.value.lastPosition;
     if (tracked != null) {
       _moveCamera(tracked);
@@ -484,6 +508,7 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   void _followCamera(RunState state) {
     final target = state.lastPosition;
     if (target == null || _map == null || !state.isTracking) return;
+    if (!_following) return; // the user moved the map
     if (target == _lastFollowed) return;
     _lastFollowed = target;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -694,16 +719,22 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     final topInset = MediaQuery.paddingOf(context).top;
     final mapTop = topInset + 56;
     const mapBottom = 300.0;
-    // While recording, the camera follows the smoothed position, so the
-    // dot is drawn over the map where the camera target is (it cannot
-    // shake or sit off the line). Otherwise Google's own dot is shown.
+    // While recording, our own dot (a map marker) shows the smoothed
+    // position, which stays put while standing still and sits on the
+    // route line. Otherwise Google's own dot is shown.
     final ownPuck = phase == RunPhase.recording || phase == RunPhase.paused;
     final livePosition = ownPuck ? state.lastPosition : null;
+    final showCone = _headingFresh && _coneIcon != null;
 
     return Stack(
       children: [
         Positioned.fill(
-          child: GoogleMap(
+          child: Listener(
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: _onPointerUp,
+            onPointerCancel: _onPointerUp,
+            child: GoogleMap(
             initialCameraPosition: _cameraAt(_fallbackTarget, zoom: 15),
             mapType: _mapType,
             polylines: _routeLines(
@@ -720,6 +751,20 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
                     BitmapDescriptor.hueGreen,
                   ),
                 ),
+              // The blue dot, on its map position: dragging the map moves
+              // it with the streets, not with the finger.
+              if (livePosition != null && _dotIcon != null)
+                Marker(
+                  markerId: const MarkerId('me'),
+                  position: livePosition,
+                  icon: showCone ? _coneIcon! : _dotIcon!,
+                  anchor: const Offset(0.5, 0.5),
+                  // Flat: lies on the map, so the cone turns with it.
+                  flat: true,
+                  rotation: showCone ? _heading! : 0,
+                  infoWindow: InfoWindow.noText,
+                  zIndexInt: 3,
+                ),
             },
             myLocationEnabled: livePosition == null,
             myLocationButtonEnabled: false,
@@ -735,31 +780,9 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
               final target = _lastFollowed;
               if (target != null) _moveCamera(target);
             },
-          ),
-        ),
-
-        if (livePosition != null)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  const half = UserPuck.size / 2;
-                  final centerY =
-                      mapTop + (box.maxHeight - mapTop - mapBottom) / 2;
-                  return Stack(
-                    children: [
-                      Positioned(
-                        left: box.maxWidth / 2 - half,
-                        top: centerY - half,
-                        // The map is north-up (bearing 0).
-                        child: const CompassPuck(),
-                      ),
-                    ],
-                  );
-                },
-              ),
             ),
           ),
+        ),
 
         // Top: close, history, offline / green-space hints.
         Positioned(

@@ -45,6 +45,10 @@ String friendlyAuthError(Object error) {
   if (m.contains('different from the old password')) {
     return 'Your new password must be different from your old one.';
   }
+  if (m.contains('requires reauthentication')) {
+    return 'For your security, log out and log in again, then change your '
+        'password.';
+  }
   if (m.contains('rate limit') ||
       m.contains('for security purposes') ||
       m.contains('too many')) {

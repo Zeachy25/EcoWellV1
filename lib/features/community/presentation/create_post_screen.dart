@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../explore/data/community_places_repository.dart';
 import '../../runs/data/run_repository.dart';
 import '../../runs/data/run_sync_service.dart';
 import '../../runs/domain/run_models.dart';
@@ -52,6 +53,16 @@ class CreatePostScreen extends ConsumerWidget {
           }
           rethrow;
         }
+      case null
+          when draft.placeRating != null && draft.userPlace != null:
+        await repo.createRatedPost(
+          userPlaceId: draft.userPlace!.id,
+          rating: draft.placeRating!,
+          caption: draft.caption,
+          photos: draft.photos,
+        );
+        // This post may have made the place popular.
+        ref.invalidate(communityPlacesProvider);
       case null:
         await repo.createPost(
           placeId: draft.place?.id,

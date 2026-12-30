@@ -643,29 +643,33 @@ class _SummaryDetails extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final details = ref.watch(visitDetailsProvider(visitId)).value;
-    if (details == null) return const SizedBox.shrink();
+    final async = ref.watch(visitDetailsProvider(visitId));
+    final details = async.value;
+    // "Your answers" shows right away (its answers stay folded until "Show"),
+    // so the screen doesn't wait for the network before drawing it.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (details.aiSummary case final note?) ...[
+        if (details?.aiSummary case final note?) ...[
           _VisitInsightCard(
             visitId: visitId,
             text: note,
-            helpful: details.aiHelpful,
+            helpful: details!.aiHelpful,
           ),
-          if (details.hasAnswers || details.hasExercises)
-            const SizedBox(height: 14),
-        ],
-        if (details.hasAnswers)
-          _AnswersCard(pre: details.preAnswers!, post: details.postAnswers!),
-        if (details.hasAnswers && details.hasExercises)
           const SizedBox(height: 14),
-        if (details.hasExercises)
+        ],
+        _AnswersCard(
+          loading: async.isLoading && details == null,
+          pre: details?.preAnswers,
+          post: details?.postAnswers,
+        ),
+        if (details != null && details.hasExercises) ...[
+          const SizedBox(height: 14),
           _ExercisesCard(
             breathing: details.breathing!,
             grounding: details.grounding!,
           ),
+        ],
       ],
     );
   }
@@ -794,11 +798,21 @@ class _VisitInsightCardState extends State<_VisitInsightCard> {
 }
 
 /// The 4 PSS-4 questions, short, with the answer on arrival and on leaving.
-class _AnswersCard extends StatelessWidget {
-  const _AnswersCard({required this.pre, required this.post});
+/// The answers start hidden; "Show" reveals them and "Hide" folds them away.
+/// The card itself shows at once; [pre] and [post] arrive when loaded.
+class _AnswersCard extends StatefulWidget {
+  const _AnswersCard({required this.loading, this.pre, this.post});
 
-  final List<int> pre;
-  final List<int> post;
+  final bool loading;
+  final List<int>? pre;
+  final List<int>? post;
+
+  @override
+  State<_AnswersCard> createState() => _AnswersCardState();
+}
+
+class _AnswersCardState extends State<_AnswersCard> {
+  bool _shown = false;
 
   /// Short forms of pss4Questions, in the same order.
   static const _short = [
@@ -818,28 +832,81 @@ class _AnswersCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Your answers',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: eco.textPrimary,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your answers',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: eco.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'The same 4 questions, when you arrived and when you left',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: eco.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                onPressed: () => setState(() => _shown = !_shown),
+                style: TextButton.styleFrom(
+                  foregroundColor: eco.accent,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: Icon(
+                  _shown
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                ),
+                label: Text(_shown ? 'Hide' : 'Show'),
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            'The same 4 questions, when you arrived and when you left',
-            style: TextStyle(fontSize: 12.5, color: eco.textSecondary),
-          ),
-          for (var i = 0; i < _short.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: eco.cardBorder),
-            _AnswerRow(
-              number: i + 1,
-              question: _short[i],
-              before: pre[i],
-              after: post[i],
-              positive: _positive[i],
-            ),
+          if (_shown) ...[
+            const SizedBox(height: 4),
+            if (widget.pre case final pre? when widget.post != null)
+              for (var i = 0; i < _short.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: eco.cardBorder),
+                _AnswerRow(
+                  number: i + 1,
+                  question: _short[i],
+                  before: pre[i],
+                  after: widget.post![i],
+                  positive: _positive[i],
+                ),
+              ]
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: widget.loading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : Text(
+                        'The answers for this visit could not be loaded.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: eco.textSecondary,
+                        ),
+                      ),
+              ),
           ],
         ],
       ),

@@ -449,7 +449,9 @@ class _GlassGreeting extends ConsumerWidget {
     final line =
         (hours == null
             ? null
-            : bestTimeLine(hours, DateTime.now(), habits)) ??
+            : bestTimeLine(hours, DateTime.now(), habits) ??
+                  // Evening: no good hour left today.
+                  bestTimeTomorrow(hours, DateTime.now())) ??
         (current == null ? null : shortWeatherTip(current));
     final canSpeak = first.isNotEmpty && onSpeak != null;
     final shadows = context.glass.isDark ? null : _photoTextShadow;
@@ -617,8 +619,10 @@ class _GlassStatTiles extends StatelessWidget {
           icon: Icons.eco,
           color: g.accent,
           value: visitsThisWeek == null ? '–' : '$visitsThisWeek',
-          unit: 'of 7',
-          label: 'Visits this week',
+          // "3 visits / This week": a plain count of green space visits
+          // since Monday (no "of 7", which read as a goal or as days).
+          unit: visitsThisWeek == 1 ? 'visit' : 'visits',
+          label: 'This week',
           onTap: onVisits,
         ),
       ],

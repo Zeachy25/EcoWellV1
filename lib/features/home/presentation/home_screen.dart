@@ -47,7 +47,9 @@ import '../data/greeting_welcome_storage.dart';
 import '../data/home_greeting_status.dart';
 import '../data/name_clip.dart';
 import '../data/profile_providers.dart';
+import '../data/visited_places_provider.dart';
 import '../domain/home_glass_data.dart';
+import '../domain/home_places_order.dart';
 import 'active_visit_card.dart';
 import 'home_search_bar.dart';
 import 'streak_status.dart';
@@ -538,13 +540,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // assume it was seen, so a returning user never sees a flash of "ended".
     _userId = userId;
     var streakStatus = rawStatus;
+    // The count Home works with. When a broken streak is folded back into
+    // "Start your streak" below, it must drop to 0 too; otherwise the stale
+    // stored number (e.g. 3) would still show under the "start" label.
+    var homeStreak = serverStreak;
     if (rawStatus == StreakStatus.lost) {
       final prefs = _prefs;
       final seen = prefs == null || userId.isEmpty || lastVisit == null
           ? true
           : prefs.getInt('streak_lost_seen_$userId') ==
                 lastVisit.millisecondsSinceEpoch;
-      if (seen) streakStatus = StreakStatus.none;
+      if (seen) {
+        streakStatus = StreakStatus.none;
+        homeStreak = 0;
+      }
     }
     final longest = dashData?.longestStreak ?? 0;
     final leftDuration = streakTimeLeft(lastVisit);
@@ -621,6 +630,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     Future<void> refresh() async {
       retry();
       ref.invalidate(dashboardProvider);
+      ref.invalidate(visitedPlaceIdsProvider);
+      _placesRefresh.value++; // next set of "Green spaces"
       _weatherAt = DateTime.now();
       ref.invalidate(weatherProvider);
       ref.invalidate(weatherForecastProvider);
@@ -679,12 +690,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           Padding(
             padding: pad,
             child: _GlassStatTiles(
-              streak: shownStreak(streakStatus, serverStreak),
+              streak: shownStreak(streakStatus, homeStreak),
               status: streakStatus,
               timeLeft: leftText,
               visitsThisWeek: weekVisits,
               onStreak: () => _openStreak(
-                streak: serverStreak,
+                streak: homeStreak,
                 status: streakStatus,
                 longest: longest,
                 lastVisit: lastVisit,
@@ -740,9 +751,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         SizedBox(height: Responsive.size(context, 26)),
         Padding(
           padding: pad,
+          // Places not visited yet first, a different set on each app
+          // open (no score; the ranked lists are "Recommended for you").
           child: const _GlassHeading(
-            'Calm places for you',
-            subtitle: 'Ranked by wellness score',
+            'Green spaces',
+            subtitle: 'Places to visit',
           ),
         ),
         SizedBox(height: Responsive.size(context, 12)),

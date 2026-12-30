@@ -9,6 +9,7 @@ import '../features/activities/domain/activity_models.dart';
 import '../features/activities/presentation/activity_list_screen.dart';
 import '../features/activities/presentation/activity_runner_screen.dart';
 import '../features/ai/presentation/ai_chat_screen.dart';
+import '../features/auth/presentation/change_password_screen.dart';
 import '../features/auth/presentation/complete_profile_screen.dart';
 import '../features/auth/presentation/forgot_password_screen.dart';
 import '../features/auth/presentation/legal_screen.dart';
@@ -27,6 +28,7 @@ import '../features/community/presentation/post_detail_screen.dart';
 import '../features/community/presentation/user_profile_screen.dart';
 import '../features/dashboard/domain/dashboard_models.dart';
 import '../features/dashboard/presentation/visit_detail_screen.dart';
+import '../features/dashboard/presentation/visit_history_screen.dart';
 import '../features/explore/domain/recommended_place.dart';
 import '../features/explore/presentation/recommended_screen.dart';
 import '../features/map/domain/green_space.dart';
@@ -199,6 +201,10 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
     GoRoute(path: '/legal', builder: (_, _) => const LegalScreen()),
     GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
     GoRoute(
+      path: '/change-password',
+      builder: (_, _) => const ChangePasswordScreen(),
+    ),
+    GoRoute(
       path: '/complete-profile',
       builder: (_, state) =>
           CompleteProfileScreen(needsBirthdate: (state.extra as bool?) ?? true),
@@ -289,6 +295,7 @@ GoRouter _buildRouter(Ref ref, Listenable refresh) => GoRouter(
         _ => const RunHistoryScreen(),
       },
     ),
+    GoRoute(path: '/visits', builder: (_, _) => const VisitHistoryScreen()),
     GoRoute(
       path: '/visits/detail',
       builder: (_, state) => switch (state.extra) {

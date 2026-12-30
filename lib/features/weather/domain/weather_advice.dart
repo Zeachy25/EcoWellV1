@@ -14,7 +14,11 @@ String? whyNotOutside(WeatherHour h) {
   final wet = (h.code >= 51 && h.code <= 67) ||
       (h.code >= 80 && h.code <= 82) ||
       h.code >= 95;
-  if (h.time.hour < 5 || h.time.hour >= 19) return 'Dark';
+  // Sunrise and sunset from the forecast; fixed hours only without it.
+  final dark = h.isDay == null
+      ? h.time.hour < 6 || h.time.hour >= 18
+      : !h.isDay!;
+  if (dark) return 'Dark';
   if (wet || h.precipitationProbability >= 40) return 'Rain likely';
   if (h.uvIndex >= kHighUvIndex) return 'UV high';
   if (h.heatC >= kHotFeelsLikeC) return 'Too hot';
@@ -156,10 +160,24 @@ WeatherHour _best(List<WeatherHour> hours, VisitHabits habits, int target) {
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+/// No good hour is left today (it is evening): the first good hour
+/// tomorrow in the forecast, as "Best time outside: tomorrow 6 AM".
+String? bestTimeTomorrow(List<WeatherHour> hours, DateTime now) {
+  for (final h in hours) {
+    if (_sameDay(h.time, now) || h.time.isBefore(now)) continue;
+    if (isGoodOutdoorHour(h)) {
+      return 'Best time outside: tomorrow ${formatHour(h.time)}';
+    }
+  }
+  return null;
+}
+
 /// Short version of [WeatherData.tip] for one line on Home.
 String shortWeatherTip(WeatherData w) {
   if (w.code >= 95) return 'Storms around · try breathing indoors';
   if (w.isWet) return 'Wet outside · bring an umbrella';
+  // After dark there is no sun: no shade or UV advice.
+  if (!w.isDay) return 'It\u2019s dark out · plan a visit for tomorrow';
   if (w.uvIndex >= 8) return 'UV is very high · go early or late';
   if (w.feelsLikeC >= kHotFeelsLikeC) return 'Hot today · pick a shady place';
   return 'Good conditions for a visit';

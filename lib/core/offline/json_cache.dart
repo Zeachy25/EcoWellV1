@@ -71,6 +71,9 @@ class JsonCache {
       'place_review_summary:',
       'stress_checks:', // health data: "Check my stress" results
       'visit_habits:', // visit times and stress results
+      'seen_posts:', // which feed posts were seen on this phone
+      'visited_places:', // where the user finished visits
+      'community_places:', // leaves out places this user reported
     ]);
   }
 }
@@ -96,6 +99,12 @@ abstract final class CacheKeys {
   /// The first page of one user's posts (profile timeline, offline).
   static String userPosts(String uid) => 'user_posts:$uid';
 
+  /// Green spaces where the user finished a visit (per account).
+  static String visitedPlaces(String uid) => 'visited_places:$uid';
+
+  /// Feed posts seen on this phone (per account), to put unseen first.
+  static String seenPosts(String uid) => 'seen_posts:$uid';
+
   /// Recent visit start times and Stress Reduction Scores (per account),
   /// for the habit-based "best time outside" line.
   static String visitHabits(String uid) => 'visit_habits:$uid';
@@ -112,6 +121,10 @@ abstract final class CacheKeys {
   /// "Trending green spaces this week" (totals only, same for everyone).
   static const trendingPlaces = 'trending_places';
   static const recommendedPlaces = 'recommended_places';
+
+  /// "Discovered by the community" (per account: places the user reported
+  /// are left out).
+  static String communityPlaces(String uid) => 'community_places:$uid';
 
   /// Review averages, counts and the user's own review of one place.
   static String placeReviewSummary(String uid, String placeId) =>

@@ -228,7 +228,7 @@ class NotificationService {
       'Reminders',
       channelDescription:
           'Visit reminders, streak reminders and gentle check-ins. '
-          'Turn them off or set quiet hours in EcoWell Settings.',
+          'Turn them off in EcoWell Settings.',
     ),
   );
 
@@ -257,6 +257,18 @@ class NotificationService {
       );
     } catch (e) {
       logDebug('Could not schedule reminder $id: $e');
+    }
+  }
+
+  /// Whether the reminder [id] is waiting to be shown.
+  Future<bool> isScheduled(int id) async {
+    if (!_ready) return false;
+    try {
+      final waiting = await _plugin.pendingNotificationRequests();
+      return waiting.any((r) => r.id == id);
+    } catch (e) {
+      logDebug('Could not read the scheduled reminders: $e');
+      return false;
     }
   }
 

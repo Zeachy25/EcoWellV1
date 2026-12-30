@@ -1,13 +1,20 @@
-/// A streak lives for 24 hours after the last visit. Visit again inside that
-/// window and it grows; let the window close and it ends.
-const Duration kStreakWindow = Duration(hours: 24);
+/// A streak counts calendar days: visit on one day and again any time the
+/// next day and it grows. It ends at midnight when a whole day passes
+/// without a visit.
+///
+/// The moment a streak ends if there is no further visit: the midnight that
+/// closes the day after [lastVisit].
+DateTime streakEndsAt(DateTime lastVisit) {
+  final l = lastVisit.toLocal();
+  return DateTime(l.year, l.month, l.day + 2);
+}
 
 /// Where a streak stands right now.
 ///
-///  * doneToday -> visited earlier today, the 24-hour window is still open
-///  * atRisk    -> last visit was on an earlier day, the window is still open
-///                 (visit before it closes to keep the streak)
-///  * lost      -> more than 24 hours since the last visit
+///  * doneToday -> visited today, safe until midnight tomorrow
+///  * atRisk    -> last visit was yesterday (visit before midnight to keep
+///                 the streak)
+///  * lost      -> a whole day passed without a visit
 ///  * none      -> no streak to keep or to lose
 ///  * unknown   -> the streak is above zero but the last visit time is not
 ///                 available (for example offline), so the stored number is
@@ -26,15 +33,15 @@ StreakStatus streakStatusFor({
   final n = now ?? DateTime.now();
   final l = lastVisit.toLocal();
 
-  // Window still open. A clock a little behind the server gives a negative
-  // elapsed time, which is treated as open too.
-  if (n.difference(l) < kStreakWindow) {
-    final sameDay = n.year == l.year && n.month == l.month && n.day == l.day;
-    if (sameDay) return StreakStatus.doneToday;
+  // A clock a little behind the server can put the last visit just after
+  // now; that counts as today too.
+  final today = DateTime(n.year, n.month, n.day);
+  if (!l.isBefore(today)) return StreakStatus.doneToday;
+  if (n.isBefore(streakEndsAt(l))) {
     return streak > 0 ? StreakStatus.atRisk : StreakStatus.none;
   }
 
-  // Window closed. If the server already reset the count to 0, a past best of
+  // A day was missed. If the server already reset the count to 0, a past best of
   // 2+ days still tells us a streak ended.
   return (streak > 0 || longest >= 2) ? StreakStatus.lost : StreakStatus.none;
 }
@@ -47,13 +54,10 @@ int shownStreak(StreakStatus status, int streak) {
   return streak;
 }
 
-/// Time left before the 24-hour window closes, or null if unknown.
+/// Time left before the streak ends, or null if unknown.
 Duration? streakTimeLeft(DateTime? lastVisit, {DateTime? now}) {
   if (lastVisit == null) return null;
-  final left = lastVisit
-      .toLocal()
-      .add(kStreakWindow)
-      .difference(now ?? DateTime.now());
+  final left = streakEndsAt(lastVisit).difference(now ?? DateTime.now());
   return left.isNegative ? Duration.zero : left;
 }
 

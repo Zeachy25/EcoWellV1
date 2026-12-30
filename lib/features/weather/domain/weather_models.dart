@@ -102,6 +102,7 @@ class WeatherHour {
     required this.precipitationProbability,
     required this.uvIndex,
     this.feelsLikeC,
+    this.isDay,
   });
 
   final DateTime time;
@@ -115,6 +116,9 @@ class WeatherHour {
   /// forecast did not include it.
   final double? feelsLikeC;
 
+  /// Daylight at this hour (sun up), from the forecast; null if missing.
+  final bool? isDay;
+
   /// What the body feels: [feelsLikeC], or the air temperature without it.
   double get heatC => feelsLikeC ?? temperatureC;
 
@@ -126,6 +130,11 @@ class WeatherHour {
         (json['precipitation_probability'] as num?)?.toInt() ?? 0,
     uvIndex: (json['uv_index'] as num?)?.toDouble() ?? 0,
     feelsLikeC: (json['apparent_temperature'] as num?)?.toDouble(),
+    isDay: switch (json['is_day']) {
+      final num n => n == 1,
+      final bool b => b,
+      _ => null,
+    },
   );
 
   String get description => weatherDescription(code);
@@ -243,6 +252,12 @@ class WeatherForecast {
     if (feelsLike is List && feelsLike.length == hourlyRows.length) {
       for (var i = 0; i < hourlyRows.length; i++) {
         hourlyRows[i]['apparent_temperature'] = feelsLike[i];
+      }
+    }
+    final isDay = hourly['is_day'];
+    if (isDay is List && isDay.length == hourlyRows.length) {
+      for (var i = 0; i < hourlyRows.length; i++) {
+        hourlyRows[i]['is_day'] = isDay[i];
       }
     }
     final dailyRows = rows(daily, [

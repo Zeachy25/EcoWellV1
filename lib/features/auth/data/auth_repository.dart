@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/config.dart';
 import '../../../core/constants/legal.dart';
+import '../../../core/network/timeout_client.dart';
 import '../../../core/offline/json_cache.dart';
 import '../../../core/offline/offline_database.dart';
 import '../../home/data/greeting_welcome_storage.dart';
@@ -79,7 +81,55 @@ class AuthRepository {
     );
   }
 
-  /// Sets a new password (used after the user opens the reset link).
+  /// Whether the signed-in user registered with an email and password.
+  /// False for accounts made with Google only.
+  bool get hasPassword {
+    final user = _client.auth.currentUser;
+    if (user?.email == null) return false;
+    final identities = user!.identities;
+    if (identities != null && identities.isNotEmpty) {
+      return identities.any((i) => i.provider == 'email');
+    }
+    final providers = user.appMetadata['providers'];
+    return providers is List && providers.contains('email');
+  }
+
+  /// Checks [password] against the signed-in user's account. Uses a separate
+  /// short-lived client, so the app's own session (and the router, which
+  /// listens to sign-ins) is not touched. Throws on network errors.
+  Future<bool> isCurrentPassword(String password) async {
+    final checker = SupabaseClient(
+      AppConfig.supabaseUrl,
+      AppConfig.supabaseKey,
+      httpClient: TimeoutClient(),
+      authOptions: const AuthClientOptions(
+        autoRefreshToken: false,
+        authFlowType: AuthFlowType.implicit,
+      ),
+    );
+    try {
+      await checker.auth.signInWithPassword(
+        email: _client.auth.currentUser!.email!,
+        password: password,
+      );
+      try {
+        // Ends only the session made by this check.
+        await checker.auth.signOut(scope: SignOutScope.local);
+      } catch (_) {
+        // The password was right; a leftover session is harmless.
+      }
+      return true;
+    } on AuthException catch (e) {
+      if (e.message.toLowerCase().contains('invalid login credentials')) {
+        return false;
+      }
+      rethrow;
+    } finally {
+      await checker.dispose();
+    }
+  }
+
+  /// Sets a new password (from Settings, or after a password reset).
   Future<UserResponse> updatePassword(String newPassword) {
     return _client.auth.updateUser(UserAttributes(password: newPassword));
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,11 +8,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config.dart';
-import '../../../core/constants/legal.dart';
 import '../../../core/logger.dart';
 import '../../../core/services/arrival_alert.dart';
 import '../../../core/theme/theme_mode.dart';
-import '../../../core/utils/auth_error.dart';
 import '../../../shared/widgets/crisis_contacts_card.dart';
 import '../../../shared/widgets/eco_sheet.dart';
 import '../../ai/data/ai_consent_repository.dart';
@@ -46,15 +45,18 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.lock_outline),
             title: const Text('Change password'),
-            onTap: () => _changePassword(context, ref),
+            onTap: () => _changePassword(context),
           ),
           const _Header('Appearance'),
           const _ThemeModeTile(),
           const _Header('Reminders'),
           const _ReminderSettings(),
           const _ArrivalSoundTile(),
-          // The same two choices, in the same words, as the Privacy and
-          // Consent page.
+          // Never shown in the release APK.
+          if (kDebugMode) const _TestReminderTile(),
+          // Short versions of Optional Consents A and B. The full wording is
+          // in core/constants/legal.dart (Privacy policy and terms): keep
+          // the data and who receives it the same in both.
           const _Header('Optional consents'),
           const _CommunityConsentTile(),
           const _AiConsentTile(),
@@ -114,11 +116,8 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _changePassword(BuildContext context, WidgetRef ref) async {
-    final changed = await showDialog<bool>(
-      context: context,
-      builder: (_) => const _ChangePasswordDialog(),
-    );
+  Future<void> _changePassword(BuildContext context) async {
+    final changed = await context.push<bool>('/change-password');
     if (changed == true && context.mounted) {
       ScaffoldMessenger.of(
         context,
@@ -285,9 +284,6 @@ class _ArrivalSoundTile extends ConsumerWidget {
 class _ReminderSettings extends ConsumerWidget {
   const _ReminderSettings();
 
-  String _clock(BuildContext context, int minute) =>
-      TimeOfDay(hour: minute ~/ 60, minute: minute % 60).format(context);
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reminderSettingsProvider);
@@ -297,67 +293,51 @@ class _ReminderSettings extends ConsumerWidget {
     }
     final notifier = ref.read(reminderSettingsProvider.notifier);
 
-    Future<void> pickQuiet({required bool start}) async {
-      final current = start ? s.quietStartMinute : s.quietEndMinute;
-      final t = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
-        helpText: start ? 'Quiet hours start' : 'Quiet hours end',
-      );
-      if (t == null) return;
-      final m = t.hour * 60 + t.minute;
-      await notifier.save(
-        start ? s.copyWith(quietStartMinute: m) : s.copyWith(quietEndMinute: m),
-      );
-    }
-
     return Column(
       children: [
         SwitchListTile(
           secondary: const Icon(Icons.alarm),
           title: const Text('Daily visit reminder'),
-          subtitle: const Text('Around the time you usually visit'),
+          subtitle: const Text('30 minutes before your usual visit time'),
           value: s.daily,
           onChanged: (v) => notifier.save(s.copyWith(daily: v)),
         ),
         SwitchListTile(
           secondary: const Icon(Icons.local_fire_department_outlined),
           title: const Text('Streak reminder'),
-          subtitle: const Text('When your streak would end tonight'),
+          subtitle: const Text('At 4:00 PM when your streak would end tonight'),
           value: s.streak,
           onChanged: (v) => notifier.save(s.copyWith(streak: v)),
         ),
         SwitchListTile(
           secondary: const Icon(Icons.favorite_border),
           title: const Text('Gentle check-in'),
-          subtitle: const Text('The day after a visit where stress went up'),
+          subtitle: const Text(
+            'Asks how you are the day after a visit that raised your stress',
+          ),
           value: s.followUp,
           onChanged: (v) => notifier.save(s.copyWith(followUp: v)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.bedtime_outlined),
-          title: const Text('Quiet hours'),
-          subtitle: Text(
-            'No reminders from ${_clock(context, s.quietStartMinute)} '
-            'to ${_clock(context, s.quietEndMinute)}',
-          ),
-          trailing: Wrap(
-            spacing: 4,
-            children: [
-              TextButton(
-                onPressed: () => pickQuiet(start: true),
-                child: const Text('Start'),
-              ),
-              TextButton(
-                onPressed: () => pickQuiet(start: false),
-                child: const Text('End'),
-              ),
-            ],
-          ),
         ),
       ],
     );
   }
+}
+
+/// Debug builds only: checks that scheduled reminders reach this phone.
+class _TestReminderTile extends ConsumerWidget {
+  const _TestReminderTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ListTile(
+    leading: const Icon(Icons.bug_report_outlined),
+    title: const Text('Test reminder'),
+    subtitle: const Text('Rings in about 1 minute (debug only)'),
+    onTap: () async {
+      final messenger = ScaffoldMessenger.of(context);
+      final message = await ref.read(reminderSchedulerProvider).scheduleTest();
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    },
+  );
 }
 
 class _AiConsentTile extends ConsumerStatefulWidget {
@@ -394,9 +374,11 @@ class _AiConsentTileState extends ConsumerState<_AiConsentTile> {
     final consent = ref.watch(aiConsentProvider);
     return SwitchListTile(
       secondary: const Icon(Icons.auto_awesome_outlined),
-      title: const Text(kConsentBTitle),
-      subtitle: const Text(kConsentBText),
-      isThreeLine: true,
+      title: const Text('AI Wellness Assistant'),
+      subtitle: const Text(
+        'Sends your chats, stress scores, visit history and local weather '
+        'to Google Gemini',
+      ),
       value: consent.value ?? false,
       onChanged: consent.isLoading || _saving ? null : _set,
     );
@@ -462,8 +444,10 @@ class _CommunityConsentTileState extends ConsumerState<_CommunityConsentTile> {
     final value = state.value;
     return SwitchListTile(
       secondary: const Icon(Icons.groups_outlined),
-      title: const Text(kConsentATitle),
-      subtitle: const Text(kConsentAText),
+      title: const Text('Community sharing'),
+      subtitle: const Text(
+        'Others can see your posts, photos, comments and tagged places',
+      ),
       value: value?.community ?? false,
       // Disabled until loaded (or when supabase/consents.sql is missing).
       onChanged: state.isLoading || value == null || _saving ? null : _set,
@@ -488,92 +472,6 @@ class _VersionTile extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _ChangePasswordDialog extends ConsumerStatefulWidget {
-  const _ChangePasswordDialog();
-
-  @override
-  ConsumerState<_ChangePasswordDialog> createState() =>
-      _ChangePasswordDialogState();
-}
-
-class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
-  final _form = GlobalKey<FormState>();
-  final _password = TextEditingController();
-  final _confirm = TextEditingController();
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _password.dispose();
-    _confirm.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await ref.read(authRepositoryProvider).updatePassword(_password.text);
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) setState(() => _error = friendlyAuthError(e));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Change password'),
-      content: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _password,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'New password'),
-              validator: (v) => (v == null || v.length < 8)
-                  ? 'Use at least 8 characters'
-                  : null,
-            ),
-            TextFormField(
-              controller: _confirm,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Confirm password'),
-              validator: (v) =>
-                  v != _password.text ? 'The passwords do not match' : null,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(_saving ? 'Saving…' : 'Save'),
-        ),
-      ],
     );
   }
 }

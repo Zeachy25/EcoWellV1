@@ -105,7 +105,8 @@ class _Content extends ConsumerWidget {
       : formatDuration(data.totalMinutes * 60.0);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {    final stressChecks = ref.watch(stressChecksProvider).value ?? const [];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stressChecks = ref.watch(stressChecksProvider).value ?? const [];
 
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -242,11 +243,22 @@ class _Content extends ConsumerWidget {
                 TrendsCard(visits: data.recent, now: now),
                 const SizedBox(height: 24),
               ],
-              const _SectionHeader(title: 'Recent visits'),
-              const SizedBox(height: 8),
+              _SectionHeader(
+                title: 'Recent visits',
+                trailing: data.recent.isEmpty
+                    ? null
+                    : TextButton(
+                        onPressed: () => context.push('/visits'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.eco.accent,
+                        ),
+                        child: const Text('See all'),
+                      ),
+              ),
+              const SizedBox(height: 4),
               if (data.recent.isEmpty) const _NoVisitsCard(),
               if (data.recent.isNotEmpty)
-                for (final v in data.recent.take(10)) _VisitTile(visit: v),
+                for (final v in data.recent.take(5)) VisitTile(visit: v),
               const SizedBox(height: 24),
               const Center(child: ExportSummaryButton()),
               const SizedBox(height: 16),
@@ -561,13 +573,15 @@ class _WeekCard extends StatelessWidget {
 
   String get _caption {
     if (status == StreakStatus.lost) {
-      return 'Your streak ended after 24 hours without a visit. A visit today starts a new one.';
+      return 'Your streak ended after a day without a visit. A visit today starts a new one.';
     }
     if (status == StreakStatus.atRisk) {
-      return 'Visit within ${timeLeft ?? '24 h'} to keep your streak.';
+      return timeLeft == null
+          ? 'Visit before midnight to keep your streak.'
+          : 'Visit before midnight to keep your streak ($timeLeft left).';
     }
     if (status == StreakStatus.doneToday) {
-      return 'Done for today. Visit again within ${timeLeft ?? '24 h'} to keep it going.';
+      return 'Done for today. Visit again tomorrow to keep it going.';
     }
     if (!hasVisits) {
       return 'Visit a green space and finish the check-in to start your streak.';
@@ -701,7 +715,7 @@ class _WeekDay extends StatelessWidget {
   }
 }
 
-/// Recent Quick Runs, read from the phone so the section works offline.
+/// The 5 newest Quick Runs, read from the phone so the section works offline.
 class _RunsSection extends ConsumerWidget {
   const _RunsSection();
 
@@ -733,7 +747,7 @@ class _RunsSection extends ConsumerWidget {
             if (runs.isEmpty) return const _NoRunsCard();
             return Column(
               children: [
-                for (final run in runs.take(3))
+                for (final run in runs.take(5))
                   RunListTile(
                     record: run,
                     onTap: () => context.push('/runs/detail', extra: run),
@@ -803,8 +817,9 @@ class _NoVisitsCard extends StatelessWidget {
   }
 }
 
-class _VisitTile extends StatelessWidget {
-  const _VisitTile({required this.visit});
+/// One finished visit. Also used by the full list (VisitHistoryScreen).
+class VisitTile extends StatelessWidget {
+  const VisitTile({super.key, required this.visit});
 
   final VisitRecord visit;
 
