@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/logger.dart';
 import '../../../core/offline/json_cache.dart';
 import '../domain/community_models.dart';
+import '../domain/place_rating.dart';
 import '../domain/post_attachment.dart';
 import '../domain/user_place.dart';
 
@@ -112,6 +114,33 @@ class CommunityRepository {
     }
   }
 
+  /// A photo post at a place that is not a registered green space, with the
+  /// user's rating of it. Both are saved together or not at all
+  /// (supabase/community_places.sql).
+  Future<void> createRatedPost({
+    required String userPlaceId,
+    required PlaceRatingDraft rating,
+    required String caption,
+    required List<XFile> photos,
+  }) async {
+    final uploaded = <String>[];
+    try {
+      uploaded.addAll(await _uploadPhotos(photos));
+      await _client.rpc(
+        'create_rated_post',
+        params: {
+          'p_user_place_id': userPlaceId,
+          'p_caption': caption,
+          'p_photo_paths': uploaded,
+          ...rating.toParams(),
+        },
+      );
+    } catch (e) {
+      await _removeUploads(uploaded);
+      rethrow;
+    }
+  }
+
   /// A run post (supabase/activity_posts.sql). The run must already be on
   /// the server. [route] is what the post shows, already trimmed when the
   /// user hides the start and finish. Photos and [placeId] are optional.
@@ -157,7 +186,7 @@ class CommunityRepository {
       for (var i = 0; i < photos.length; i++) {
         final isPng = photos[i].name.toLowerCase().endsWith('.png');
         final path = '$uid/${stamp}_$i.${isPng ? 'png' : 'jpg'}';
-        final bytes = await photos[i].readAsBytes();
+        final bytes = await _photoForUpload(photos[i], isPng: isPng);
         await _client.storage
             .from(_bucket)
             .uploadBinary(
@@ -174,6 +203,27 @@ class CommunityRepository {
       rethrow;
     }
     return uploaded;
+  }
+
+  /// The photo as it is uploaded: at most about 1600 px, turned upright,
+  /// and with all its EXIF data removed, including the GPS location. The
+  /// composer keeps the original photo so it can read the location first;
+  /// only the post's place is shared, never the coordinates in the file.
+  Future<Uint8List> _photoForUpload(XFile photo, {required bool isPng}) {
+    return FlutterImageCompress.compressWithFile(
+      photo.path,
+      minWidth: 1600,
+      minHeight: 1600,
+      quality: isPng ? 95 : 80,
+      format: isPng ? CompressFormat.png : CompressFormat.jpeg,
+      keepExif: false,
+    ).then((out) {
+      // Never fall back to the original file: it may hold the location.
+      if (out == null || out.isEmpty) {
+        throw StateError('Could not prepare the photo for upload.');
+      }
+      return out;
+    });
   }
 
   Future<void> _removeUploads(List<String> paths) async {
@@ -679,7 +729,7 @@ class CommunityRepository {
         .from(_bucket)
         .uploadBinary(
           path,
-          await photo.readAsBytes(),
+          await _photoForUpload(photo, isPng: isPng),
           fileOptions: FileOptions(
             contentType: isPng ? 'image/png' : 'image/jpeg',
           ),

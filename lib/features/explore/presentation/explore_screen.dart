@@ -23,7 +23,9 @@ import '../../community/presentation/post_actions.dart';
 import '../../community/presentation/post_card.dart';
 import '../../community/presentation/suggested_users_section.dart';
 import '../../home/data/profile_providers.dart';
+import '../data/community_places_repository.dart';
 import '../data/recommended_places_repository.dart';
+import 'community_places_section.dart';
 import 'green_spaces_section.dart';
 
 /// Explore: a community feed of posts from EcoWell users.
@@ -169,6 +171,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
 
   Future<void> _refresh() async {
     ref.invalidate(recommendedPlacesProvider);
+    ref.invalidate(communityPlacesProvider);
     setState(() => _refreshKey++);
     await Future.wait([_load(), _loadStories(), _loadFollowing()]);
   }
@@ -383,6 +386,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen>
             if (!_followingOnly) ...[
               const SizedBox(height: 8),
               GreenSpacesSection(key: ValueKey('places$_refreshKey')),
+              const CommunityPlacesSection(),
             ],
 
             // For you / Following

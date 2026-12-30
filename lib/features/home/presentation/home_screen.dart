@@ -540,13 +540,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // assume it was seen, so a returning user never sees a flash of "ended".
     _userId = userId;
     var streakStatus = rawStatus;
+    // The count Home works with. When a broken streak is folded back into
+    // "Start your streak" below, it must drop to 0 too; otherwise the stale
+    // stored number (e.g. 3) would still show under the "start" label.
+    var homeStreak = serverStreak;
     if (rawStatus == StreakStatus.lost) {
       final prefs = _prefs;
       final seen = prefs == null || userId.isEmpty || lastVisit == null
           ? true
           : prefs.getInt('streak_lost_seen_$userId') ==
                 lastVisit.millisecondsSinceEpoch;
-      if (seen) streakStatus = StreakStatus.none;
+      if (seen) {
+        streakStatus = StreakStatus.none;
+        homeStreak = 0;
+      }
     }
     final longest = dashData?.longestStreak ?? 0;
     final leftDuration = streakTimeLeft(lastVisit);
@@ -683,12 +690,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           Padding(
             padding: pad,
             child: _GlassStatTiles(
-              streak: shownStreak(streakStatus, serverStreak),
+              streak: shownStreak(streakStatus, homeStreak),
               status: streakStatus,
               timeLeft: leftText,
               visitsThisWeek: weekVisits,
               onStreak: () => _openStreak(
-                streak: serverStreak,
+                streak: homeStreak,
                 status: streakStatus,
                 longest: longest,
                 lastVisit: lastVisit,

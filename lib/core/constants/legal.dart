@@ -1,7 +1,7 @@
 /// Bump this when the Terms / Privacy Policy change. It is saved with each
 /// user's consent, and anyone whose saved version differs is asked to read
 /// the policy and confirm their choices again (once).
-const kConsentVersion = '2026-12';
+const kConsentVersion = '2026-12b'; // photo locations on posts
 
 /// TODO(before release): fill in the real date.
 const kPolicyLastUpdated = '[1/12/26]';
@@ -20,8 +20,8 @@ class LegalSection {
 /// Optional Consent A: posts, photos, comments, likes and My Day.
 const kConsentATitle = 'Optional Consent A: Community Feed and MyDay';
 const kConsentAText =
-    'I allow my posts, photos, and comments to be seen by other EcoWell '
-    'users.';
+    'I allow my posts, photos, comments, and the locations added to my '
+    'posts to be seen by other EcoWell users.';
 
 /// Optional Consent B: the AI Wellness Assistant (stored as
 /// profiles.ai_consent_at).
@@ -35,7 +35,8 @@ const kConsentBText =
 const kRequiredConsentText =
     'I have read and understood this Terms of Use and Privacy Policy. I '
     'voluntarily agree to the collection and processing of my personal data '
-    'as described, including my location during visits.';
+    'as described, including my location during visits and the location '
+    'of photos I post.';
 
 const kOptionalConsentsIntro =
     'The following are optional and are unticked by default. You may use '
@@ -69,6 +70,14 @@ const legalSectionsBeforeConsents = <LegalSection>[
           'consent choices.',
       'Location data: GPS location, collected only during visits, and your '
           'visit records.',
+      'Photo location: when you post a photo, the location where it was '
+          'taken. For a photo from your gallery, it is read from the '
+          'location saved in the photo, if your phone and the photo picker '
+          'allow it. For a photo taken in EcoWell’s camera, it is your '
+          'phone’s location at that moment. Inside a green space the post '
+          'shows that green space; elsewhere it shows the address and saves '
+          'it as a place other users can also tag. You can see, change, or '
+          'remove it before posting.',
       'Stress assessment data: PSS-4 scores answered before and after '
           'visits.',
       'Wellness data: dashboard records, stress trends, and visit history.',
@@ -80,7 +89,8 @@ const legalSectionsBeforeConsents = <LegalSection>[
     'How We Use Your Information',
     'We use your information to operate the application, guide you to green '
         'spaces, compute your Stress Reduction Score, show your wellness '
-        'dashboard, and conduct the capstone research. Research reports use '
+        'dashboard, show where your posted photos were taken, and conduct '
+        'the capstone research. Research reports use '
         'participant codes or group results only and do not identify you.',
   ),
   LegalSection(
@@ -92,6 +102,8 @@ const legalSectionsBeforeConsents = <LegalSection>[
       'Supabase: stores your account and app records, and runs the server '
           'functions. Its servers may be located outside the Philippines.',
       'Google Maps: shows maps and routes.',
+      'Your phone’s map service (Google on Android, Apple on iOS): receives '
+          'the location of a photo you post to return its address.',
       'Open-Meteo: receives your location coordinates to return weather '
           'information.',
       'Google Gemini: used only if you agree to Optional Consent B (see '
@@ -105,6 +117,8 @@ const legalSectionsAfterConsents = <LegalSection>[
   LegalSection(
     'Data Protection',
     'Your data are protected by encryption in transit (HTTPS) and at rest. '
+        'Location data stored inside photo files is removed before the '
+        'photos are uploaded. '
         'Access controls ensure that each user can view only his or her own '
         'records. The Gemini access key is stored on the server and is not '
         'included in the application. In the event of a personal data '

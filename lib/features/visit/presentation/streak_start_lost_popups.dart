@@ -29,7 +29,7 @@ class StreakStartPopup extends ConsumerWidget {
             visited: visited,
             title: 'Ready when you are',
             subtitle:
-                'Visit a green space today. Come back within 24 hours to keep it going.',
+                'Visit a green space today. Come back tomorrow to keep it going.',
             streakDays: 0,
           ),
         ),
@@ -77,13 +77,13 @@ class StreakLostPopup extends ConsumerWidget {
           ? 'Your $lostStreak-day streak ended'
           : 'Your streak ended';
       body =
-          'More than 24 hours passed without a visit. '
+          'A whole day passed without a visit. '
           'Every streak starts again with one visit.';
     } else {
       title = 'Start your streak';
       body =
           'Finish a visit to begin. '
-          'Visit again within 24 hours to keep it going.';
+          'Visit again the next day to keep it going.';
     }
 
     return _PopupShell(

@@ -98,8 +98,7 @@ class RunRecorder {
     notification: ForegroundNotificationConfig(
       notificationTitle: 'Quick Run in progress',
       notificationText:
-          'Recording your walk or run. Keep EcoWell '
-          'open or minimize it — the run keeps going.',
+          'Recording your walk or run. You can turn off your screen.',
       enableWakeLock: true,
     ),
   );

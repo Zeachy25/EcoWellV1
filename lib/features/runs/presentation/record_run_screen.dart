@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -98,7 +97,6 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   double? _gpsAccuracy;
 
   bool _recoveryChecked = false;
-  Completer<void>? _returnedFromSettings;
 
   @override
   void initState() {
@@ -125,11 +123,6 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    final completer = _returnedFromSettings;
-    if (completer != null && !completer.isCompleted) {
-      // Give the system a beat to settle the permission change.
-      Timer(const Duration(seconds: 1), completer.complete);
-    }
     // Location may have been switched on in the meantime.
     _pollGps();
   }
@@ -321,8 +314,9 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
         );
         return;
       }
-      await _ensureBackgroundTracking();
       if (!mounted) return;
+      // No "Allow all the time" needed: the recorder's foreground
+      // notification keeps the GPS on with the screen off.
       final started = await ref.read(runRecorderProvider).start(_type);
       if (!mounted) return;
       if (started) {
@@ -338,73 +332,6 @@ class _RecordRunScreenState extends ConsumerState<RecordRunScreen>
     } finally {
       if (mounted) setState(() => _starting = false);
     }
-  }
-
-  /// Best effort: ask for "allow all the time" so the run keeps going with
-  /// the screen off. The recording starts either way - EcoWell's running
-  /// notification keeps tracking while the app is minimized even without it.
-  Future<void> _ensureBackgroundTracking() async {
-    if (await LocationService.hasBackgroundPermission()) return;
-    if (!mounted) return;
-
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.lock_outline),
-        title: const Text('Keep recording in your pocket?'),
-        content: const Text(
-          'Choose "Allow all the time" so Quick Run keeps tracking with '
-          'your screen off. Recording still works with just '
-          '"While using the app", just less reliably when closed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    if (proceed != true || !mounted) return;
-
-    // Android 10 answers with the system dialog; 11+ only accepts a trip
-    // through the app settings screen.
-    final permission = await Geolocator.requestPermission();
-    if (!mounted || permission == LocationPermission.always) return;
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return;
-    }
-
-    final openSettings = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('One more step'),
-        content: const Text(
-          'On the next screen, choose "Allow all the time" for EcoWell, '
-          'then come back to start your run.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Open settings'),
-          ),
-        ],
-      ),
-    );
-    if (openSettings != true || !mounted) return;
-
-    final returned = _returnedFromSettings = Completer<void>();
-    await Geolocator.openAppSettings();
-    await returned.future.timeout(const Duration(minutes: 2), onTimeout: () {});
   }
 
   void _pause() {

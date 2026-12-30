@@ -184,15 +184,18 @@ class _SparkPainter extends CustomPainter {
       old.scores != scores || old.color != color;
 }
 
-/// "Your stress over time": every score in [range] up to today, visit days
-/// as dashed lines and darker dots. Lower on the chart = less stress.
+/// "Your stress over time". Scores are grouped into one dot per day (per
+/// week on long ranges) using that day's average, so a visit's before and
+/// after scores and several checks on one day don't pile up. Every day has
+/// a light vertical line and its date underneath; visit days keep a green
+/// dashed line and a dark green dot. Lower on the chart = less stress.
 class StressLineChart extends StatelessWidget {
   const StressLineChart({
     super.key,
     required this.points,
     required this.visitDays,
     required this.range,
-    this.height = 190,
+    this.height = 206,
   });
 
   final List<StressPoint> points;
@@ -200,25 +203,76 @@ class StressLineChart extends StatelessWidget {
   final Duration range;
   final double height;
 
+  static DateTime _day(DateTime t) => DateTime(t.year, t.month, t.day);
+
+  /// Whole days from [a] to [b] (both midnight), safe across DST changes.
+  static int _daysBetween(DateTime a, DateTime b) =>
+      (b.difference(a).inHours / 24).round();
+
   @override
   Widget build(BuildContext context) {
     final eco = context.eco;
     final now = DateTime.now();
-    final start = now.subtract(range);
-    final shown = [
-      for (final p in points)
-        if (!p.at.isBefore(start)) p,
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    final days = {
+    final today = _day(now);
+
+    // Longer than a month: one slot per week (weeks start Monday),
+    // otherwise one slot per day, ending today.
+    final weekly = range > const Duration(days: 31);
+    final slotCount = weekly ? (range.inDays / 7).ceil() : range.inDays;
+    final slotDays = weekly ? 7 : 1;
+    final thisSlot = weekly
+        ? today.subtract(Duration(days: today.weekday - 1))
+        : today;
+    final firstSlot = DateTime(
+      thisSlot.year,
+      thisSlot.month,
+      thisSlot.day - slotDays * (slotCount - 1),
+    );
+    final slotDates = [
+      for (var i = 0; i < slotCount; i++)
+        DateTime(firstSlot.year, firstSlot.month, firstSlot.day + slotDays * i),
+    ];
+    int? slotOf(DateTime t) {
+      final days = _daysBetween(firstSlot, _day(t));
+      if (days < 0) return null;
+      final i = days ~/ slotDays;
+      return i < slotCount ? i : null;
+    }
+
+    // Group the scores per slot.
+    final groups = <int, List<StressPoint>>{};
+    final shown = <StressPoint>[];
+    for (final p in points) {
+      final i = slotOf(p.at);
+      if (i == null || p.at.isAfter(now)) continue;
+      shown.add(p);
+      groups.putIfAbsent(i, () => []).add(p);
+    }
+    shown.sort((a, b) => a.at.compareTo(b.at));
+    final slots = groups.keys.toList()..sort();
+    final dots = [
+      for (final i in slots)
+        _Dot(
+          slot: i,
+          score:
+              groups[i]!.map((p) => p.score).reduce((a, b) => a + b) /
+              groups[i]!.length,
+          visit: groups[i]!.any((p) => p.kind != StressPointKind.check),
+        ),
+    ];
+
+    final visitSlots = <int>{
       for (final d in visitDays)
-        if (!d.isBefore(DateTime(start.year, start.month, start.day))) d,
+        if (slotOf(d) case final i?) i,
+      for (final d in dots)
+        if (d.visit) d.slot,
     };
 
     return Semantics(
       label: shown.isEmpty
           ? 'No stress checks in this period'
-          : '${shown.length} scores from ${formatShortDate(start)} to today. '
-                'Latest ${shown.last.score}, '
+          : '${shown.length} scores from ${formatShortDate(firstSlot)} to '
+                'today. Latest ${shown.last.score}, '
                 '${StressLevel.of(shown.last.score).label}.',
       excludeSemantics: true,
       child: SizedBox(
@@ -226,14 +280,18 @@ class StressLineChart extends StatelessWidget {
         width: double.infinity,
         child: CustomPaint(
           painter: _LinePainter(
-            points: shown,
-            visitDays: days,
-            start: start,
-            end: now,
+            dots: dots,
+            slotDates: slotDates,
+            visitSlots: visitSlots,
+            weekly: weekly,
+            // A date every day on 2 weeks, every 5 days on Month,
+            // every 4 weeks on All; always one on the last slot.
+            labelEvery: weekly ? 4 : (slotCount > 14 ? 5 : 1),
+            latestScore: shown.isEmpty ? null : shown.last.score,
             grid: eco.cardBorder,
             label: eco.textTertiary,
+            month: eco.textSecondary,
             ink: eco.textPrimary,
-            startText: formatShortDate(start),
           ),
         ),
       ),
@@ -241,26 +299,49 @@ class StressLineChart extends StatelessWidget {
   }
 }
 
+/// One dot on the chart: the average score of one day (or week).
+class _Dot {
+  const _Dot({required this.slot, required this.score, required this.visit});
+
+  final int slot;
+  final double score;
+  final bool visit;
+}
+
 class _LinePainter extends CustomPainter {
   _LinePainter({
-    required this.points,
-    required this.visitDays,
-    required this.start,
-    required this.end,
+    required this.dots,
+    required this.slotDates,
+    required this.visitSlots,
+    required this.weekly,
+    required this.labelEvery,
+    required this.latestScore,
     required this.grid,
     required this.label,
+    required this.month,
     required this.ink,
-    required this.startText,
   });
 
-  final List<StressPoint> points;
-  final Set<DateTime> visitDays;
-  final DateTime start;
-  final DateTime end;
+  final List<_Dot> dots;
+
+  /// The first day of every slot, oldest first; the last one is today
+  /// (or this week).
+  final List<DateTime> slotDates;
+  final Set<int> visitSlots;
+  final bool weekly;
+  final int labelEvery;
+
+  /// The newest real score, shown in the bubble (dots are averages).
+  final int? latestScore;
   final Color grid;
   final Color label;
+  final Color month;
   final Color ink;
-  final String startText;
+
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
 
   TextPainter _tp(String s, double size, Color c, {FontWeight? weight}) =>
       TextPainter(
@@ -274,18 +355,14 @@ class _LinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // Room for the score scale on the left, the latest-score bubble on top
-    // and the dates underneath; points never sit on the edges.
-    const left = 26.0, right = 18.0, top = 26.0, bottom = 24.0;
-    const inset = 10.0;
+    // and two lines of dates (day, then month) underneath.
+    const left = 26.0, right = 8.0, top = 26.0, bottom = 36.0;
     final w = size.width - left - right;
     final h = size.height - top - bottom;
-    final span = end.difference(start).inMinutes.clamp(1, 1 << 30).toDouble();
-    double x(DateTime t) =>
-        left +
-        inset +
-        (t.difference(start).inMinutes / span).clamp(0.0, 1.0) *
-            (w - inset * 2);
+    final n = slotDates.length;
+    double x(int slot) => left + (slot + 0.5) * (w / n);
     double y(num s) => top + h - (s / 16) * h;
+    bool labelled(int i) => (n - 1 - i) % labelEvery == 0;
 
     // Heavy zone (12 and up), softly tinted.
     canvas.drawRect(
@@ -304,26 +381,41 @@ class _LinePainter extends CustomPainter {
       t.paint(canvas, Offset(left - 6 - t.width, yy - t.height / 2));
     }
 
-    // Visit days.
-    final dash = Paint()
-      ..color = _forest.withValues(alpha: 0.35)
-      ..strokeWidth = 1.2;
-    for (final d in visitDays) {
-      final dx = x(d.add(const Duration(hours: 12)));
-      for (var yy = top; yy < top + h; yy += 7) {
-        canvas.drawLine(Offset(dx, yy), Offset(dx, yy + 3.5), dash);
+    // A line on every day (week). Dated ones a bit stronger; visit days
+    // green and dashed.
+    final dayPaint = Paint()
+      ..color = grid.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    final datedPaint = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    final visitPaint = Paint()
+      ..color = _forest.withValues(alpha: 0.45)
+      ..strokeWidth = 1.3;
+    for (var i = 0; i < n; i++) {
+      final dx = x(i);
+      if (visitSlots.contains(i)) {
+        for (var yy = top; yy < top + h; yy += 7) {
+          canvas.drawLine(Offset(dx, yy), Offset(dx, yy + 3), visitPaint);
+        }
+      } else {
+        canvas.drawLine(
+          Offset(dx, top),
+          Offset(dx, top + h),
+          labelled(i) ? datedPaint : dayPaint,
+        );
       }
     }
 
-    if (points.isNotEmpty) {
-      if (points.length > 1) {
-        final line = Path()..moveTo(x(points.first.at), y(points.first.score));
-        for (final p in points.skip(1)) {
-          line.lineTo(x(p.at), y(p.score));
+    if (dots.isNotEmpty) {
+      if (dots.length > 1) {
+        final line = Path()..moveTo(x(dots.first.slot), y(dots.first.score));
+        for (final d in dots.skip(1)) {
+          line.lineTo(x(d.slot), y(d.score));
         }
         final fill = Path.from(line)
-          ..lineTo(x(points.last.at), top + h)
-          ..lineTo(x(points.first.at), top + h)
+          ..lineTo(x(dots.last.slot), top + h)
+          ..lineTo(x(dots.first.slot), top + h)
           ..close();
         canvas.drawPath(
           fill,
@@ -347,29 +439,27 @@ class _LinePainter extends CustomPainter {
             ..strokeCap = StrokeCap.round,
         );
       }
-      for (final p in points) {
-        final visit = p.kind != StressPointKind.check;
-        final c = Offset(x(p.at), y(p.score));
-        canvas.drawCircle(c, visit ? 7 : 6.5, Paint()..color = Colors.white);
+      for (final d in dots) {
+        final c = Offset(x(d.slot), y(d.score));
+        canvas.drawCircle(c, d.visit ? 7 : 6.5, Paint()..color = Colors.white);
         canvas.drawCircle(
           c,
-          visit ? 5.5 : 5,
-          Paint()..color = visit ? _forest : stressColor(p.score),
+          d.visit ? 5.5 : 5,
+          Paint()..color = d.visit ? _forest : stressColor(d.score.round()),
         );
       }
 
       // Bubble with the latest score.
-      final last = points.last;
-      final c = Offset(x(last.at), y(last.score));
+      final last = dots.last;
+      final c = Offset(x(last.slot), y(last.score));
       final t = _tp(
-        '${last.score}',
+        '${latestScore ?? last.score.round()}',
         12,
         Colors.white,
         weight: FontWeight.w800,
       );
       final bw = t.width + 14, bh = t.height + 6;
-      var bx = c.dx - bw / 2;
-      bx = bx.clamp(left, left + w - bw);
+      final bx = (c.dx - bw / 2).clamp(left, left + w - bw);
       final by = c.dy - 12 - bh;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -381,18 +471,54 @@ class _LinePainter extends CustomPainter {
       t.paint(canvas, Offset(bx + 7, by + 3));
     }
 
-    // Dates under the chart.
-    final a = _tp(startText, 11, label);
-    a.paint(canvas, Offset(left, size.height - a.height));
-    final b = _tp('Today', 11, label);
-    b.paint(canvas, Offset(left + w - b.width, size.height - b.height));
+    // Base line, then the dates: day number, and the month under the first
+    // date and wherever the month changes. The last one is Today (Now).
+    canvas.drawLine(
+      Offset(left, top + h),
+      Offset(left + w, top + h),
+      Paint()
+        ..color = grid
+        ..strokeWidth = 1.2,
+    );
+    void centered(TextPainter t, double cx, double ty) {
+      final tx = (cx - t.width / 2).clamp(0.0, size.width - t.width);
+      t.paint(canvas, Offset(tx, ty));
+    }
+
+    int? lastMonth;
+    for (var i = 0; i < n; i++) {
+      if (!labelled(i)) continue;
+      final d = slotDates[i];
+      final isLast = i == n - 1;
+      final dx = x(i);
+      final day = _tp(
+        weekly && isLast ? 'Now' : '${d.day}',
+        10,
+        isLast ? ink : label,
+        weight: isLast ? FontWeight.w700 : null,
+      );
+      centered(day, dx, top + h + 4);
+      String? under;
+      if (d.month != lastMonth) under = _months[d.month - 1];
+      lastMonth = d.month;
+      if (isLast && !weekly) under = 'Today';
+      if (under != null) {
+        centered(
+          _tp(under, 9.5, month, weight: FontWeight.w700),
+          dx,
+          top + h + 4 + day.height,
+        );
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      old.points != points ||
-      old.visitDays != visitDays ||
-      old.start != start ||
+      old.dots != dots ||
+      old.slotDates.length != slotDates.length ||
+      old.slotDates.first != slotDates.first ||
+      old.visitSlots != visitSlots ||
+      old.latestScore != latestScore ||
       old.grid != grid ||
       old.ink != ink;
 }

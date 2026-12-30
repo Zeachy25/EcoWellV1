@@ -619,8 +619,10 @@ class _GlassStatTiles extends StatelessWidget {
           icon: Icons.eco,
           color: g.accent,
           value: visitsThisWeek == null ? '–' : '$visitsThisWeek',
-          unit: 'of 7',
-          label: 'Visits this week',
+          // "3 visits / This week": a plain count of green space visits
+          // since Monday (no "of 7", which read as a goal or as days).
+          unit: visitsThisWeek == 1 ? 'visit' : 'visits',
+          label: 'This week',
           onTap: onVisits,
         ),
       ],

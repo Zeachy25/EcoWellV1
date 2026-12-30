@@ -369,7 +369,7 @@ class _VisitFlowScreenState extends ConsumerState<VisitFlowScreen> {
       // edge) must not open a new visit right away.
       unawaited(recent.markClosed(placeId, finished: true));
       container.invalidate(activeVisitProvider);
-      // New visit history: today's streak reminder is no longer needed.
+      // New visit history: plan the reminders again from this visit.
       unawaited(reminders.reschedule());
       if (!mounted) return;
       setState(() {

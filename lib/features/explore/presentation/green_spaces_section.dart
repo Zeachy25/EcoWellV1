@@ -228,15 +228,21 @@ class _Row extends StatelessWidget {
   final int count;
   final Widget Function(int) builder;
 
+  // The row takes its height from the cards instead of a fixed 196 px, so
+  // a larger system font size can't make them overflow. The lists are
+  // short, so building every card at once is fine.
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 196,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: count,
-      separatorBuilder: (_, _) => const SizedBox(width: 10),
-      itemBuilder: (_, i) => Align(alignment: Alignment.topLeft, child: builder(i)),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          builder(i),
+        ],
+      ],
     ),
   );
 }

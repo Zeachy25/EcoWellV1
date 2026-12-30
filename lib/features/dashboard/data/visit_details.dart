@@ -52,58 +52,71 @@ final visitDetailsProvider = FutureProvider.autoDispose
       final client = Supabase.instance.client;
       List<int>? pre;
       List<int>? post;
-      try {
-        final rows = await client
-            .from('assessments')
-            .select('type, q1, q2, q3, q4')
-            .eq('visit_id', visitId);
-        for (final row in rows) {
-          final r = Map<String, dynamic>.from(row);
-          if (r['type'] == 'pre') pre = VisitDetails.answersOf(r);
-          if (r['type'] == 'post') post = VisitDetails.answersOf(r);
-        }
-      } catch (e) {
-        logDebug('Could not load the visit answers: $e');
-      }
       int? breathing;
       int? grounding;
-      try {
-        final row = await client
-            .from('visits')
-            .select('breathing_count, grounding_count')
-            .eq('id', visitId)
-            .maybeSingle();
-        breathing = (row?['breathing_count'] as num?)?.toInt();
-        grounding = (row?['grounding_count'] as num?)?.toInt();
-      } catch (e) {
-        // The columns come from visit_exercises.sql.
-        logDebug('Could not load the visit exercises: $e');
-      }
       String? aiSummary;
       bool? aiHelpful;
-      try {
-        Map<String, dynamic>? row;
+
+      // The three reads don't depend on each other, so they run at the same
+      // time: the section waits for one round trip instead of three.
+      Future<void> loadAnswers() async {
         try {
-          row = await client
-              .from('visits')
-              .select('ai_summary, ai_summary_helpful')
-              .eq('id', visitId)
-              .maybeSingle();
-        } on PostgrestException catch (e) {
-          // ai_summary_helpful comes from ai_nudges.sql.
-          if (e.code != '42703') rethrow;
-          row = await client
-              .from('visits')
-              .select('ai_summary')
-              .eq('id', visitId)
-              .maybeSingle();
+          final rows = await client
+              .from('assessments')
+              .select('type, q1, q2, q3, q4')
+              .eq('visit_id', visitId);
+          for (final row in rows) {
+            final r = Map<String, dynamic>.from(row);
+            if (r['type'] == 'pre') pre = VisitDetails.answersOf(r);
+            if (r['type'] == 'post') post = VisitDetails.answersOf(r);
+          }
+        } catch (e) {
+          logDebug('Could not load the visit answers: $e');
         }
-        final text = (row?['ai_summary'] as String?)?.trim() ?? '';
-        aiSummary = text.isEmpty ? null : text;
-        aiHelpful = row?['ai_summary_helpful'] as bool?;
-      } catch (e) {
-        logDebug('Could not load the visit note: $e');
       }
+
+      Future<void> loadExercises() async {
+        try {
+          final row = await client
+              .from('visits')
+              .select('breathing_count, grounding_count')
+              .eq('id', visitId)
+              .maybeSingle();
+          breathing = (row?['breathing_count'] as num?)?.toInt();
+          grounding = (row?['grounding_count'] as num?)?.toInt();
+        } catch (e) {
+          // The columns come from visit_exercises.sql.
+          logDebug('Could not load the visit exercises: $e');
+        }
+      }
+
+      Future<void> loadNote() async {
+        try {
+          Map<String, dynamic>? row;
+          try {
+            row = await client
+                .from('visits')
+                .select('ai_summary, ai_summary_helpful')
+                .eq('id', visitId)
+                .maybeSingle();
+          } on PostgrestException catch (e) {
+            // ai_summary_helpful comes from ai_nudges.sql.
+            if (e.code != '42703') rethrow;
+            row = await client
+                .from('visits')
+                .select('ai_summary')
+                .eq('id', visitId)
+                .maybeSingle();
+          }
+          final text = (row?['ai_summary'] as String?)?.trim() ?? '';
+          aiSummary = text.isEmpty ? null : text;
+          aiHelpful = row?['ai_summary_helpful'] as bool?;
+        } catch (e) {
+          logDebug('Could not load the visit note: $e');
+        }
+      }
+
+      await Future.wait([loadAnswers(), loadExercises(), loadNote()]);
       return VisitDetails(
         preAnswers: pre,
         postAnswers: post,

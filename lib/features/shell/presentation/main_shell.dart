@@ -654,6 +654,10 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.invalidate(dashboardProvider);
     ref.invalidate(visitHabitsProvider); // best time outside
     ref.invalidate(activeVisitProvider);
+    // Plan the reminders again from the visits that were just uploaded.
+    if (syncedVisits) {
+      unawaited(ref.read(reminderSchedulerProvider).reschedule());
+    }
     ref.invalidate(greenSpacesProvider); // review stars and counts too
     ref.invalidate(runHistoryProvider);
   }

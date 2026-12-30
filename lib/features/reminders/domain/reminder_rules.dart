@@ -5,7 +5,8 @@
 library;
 
 /// What the user turned on in Settings, and the quiet hours (minutes after
-/// midnight; the default 21:00 to 07:00 runs over midnight).
+/// midnight). Quiet hours are fixed at 21:00 to 07:00 in the app, so no
+/// reminder rings at night; they are not a setting.
 class ReminderSettings {
   const ReminderSettings({
     this.daily = true,
@@ -57,7 +58,11 @@ class VisitFact {
 /// When each reminder should fire. [dailyMinute] repeats every day; the
 /// other two are one-off times (null = do not schedule).
 class ReminderPlan {
-  const ReminderPlan({this.dailyMinute, this.streakAt, this.followUpAt});
+  const ReminderPlan({
+    this.dailyMinute,
+    this.streakAt,
+    this.followUpAt,
+  });
 
   final int? dailyMinute;
   final DateTime? streakAt;
@@ -65,7 +70,7 @@ class ReminderPlan {
 }
 
 const _defaultDailyMinute = 7 * 60 + 30; // 7:30 am with no visit history
-const _streakGap = Duration(hours: 20);
+const _streakMinute = 16 * 60; // 4:00 pm: time left to go out before dark
 const _followUpMinute = 10 * 60; // 10:00 the next morning
 
 int _minuteOf(DateTime t) => t.hour * 60 + t.minute;
@@ -93,23 +98,21 @@ ReminderPlan planReminders({
   required int streakCount,
   required ReminderSettings settings,
 }) {
-  final today = _day(now);
   final latest = visits.isEmpty
       ? null
       : visits.reduce((a, b) => a.start.isAfter(b.start) ? a : b);
 
-  // "Your streak ends tonight": the last visit was yesterday, none today,
-  // remind about 20 hours after it (before the quiet hours start).
+  // "Your streak ends tonight": a streak counts calendar days, so it ends at
+  // midnight on the day after the last visit. Planned as soon as that visit
+  // is finished, so it also fires when the user does not open EcoWell again.
+  // The next visit replaces it.
   DateTime? streakAt;
   if (settings.streak && streakCount > 0 && latest != null) {
-    final lastDay = _day(latest.start);
-    if (lastDay == today.subtract(const Duration(days: 1))) {
-      var t = latest.start.add(_streakGap);
-      if (_day(t) != today || settings.isQuiet(_minuteOf(t))) {
-        t = _at(today, settings.quietStartMinute - 30);
-      }
-      if (t.isAfter(now)) streakAt = t;
-    }
+    final t = _at(
+      _day(latest.start).add(const Duration(days: 1)),
+      _streakMinute,
+    );
+    if (t.isAfter(now)) streakAt = t;
   }
 
   // A gentle check-in the morning after a visit where stress went up.
